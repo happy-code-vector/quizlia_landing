@@ -58,7 +58,7 @@
     "firebase-admin": "^14.5.0",
     "input-otp": "^1.5.0",
     "lucide-react": "^1.52.0",
-    "next": "^16.4.3",
+    "next": "^16.4.6",
     "next-themes": "^0.4.6",
     "react": "^19.3.0",
     "react-day-picker": "^9.14.0",
