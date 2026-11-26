@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
 import { resolveCaller } from "@/lib/token-verify";
 import { getAdminDb } from "@/lib/admin-firestore";
 
@@ -29,49 +30,48 @@ export async function POST(request: NextRequest) {
 
   try {
     const db = await getAdminDb();
-
-    // Validate the code document first (same rules as the iOS app).
     const codeRef = db.collection("promoCodes").doc(code);
-    const codeSnap = await codeRef.get();
-    if (!codeSnap.exists) {
-      return NextResponse.json({ success: false, reason: "invalid", message: "Invalid promo code." });
-    }
-    const data = codeSnap.data() ?? {};
-    if (data.isActive !== true) {
-      return NextResponse.json({ success: false, reason: "inactive", message: "This promo code is no longer active." });
-    }
-    const expiration = typeof data.expirationDate === "string" ? new Date(data.expirationDate) : null;
-    if (!expiration || expiration < new Date()) {
-      return NextResponse.json({ success: false, reason: "expired", message: "This promo code has expired." });
-    }
-    const usersUsed: string[] = Array.isArray(data.usersUsed) ? data.usersUsed : [];
-    if (usersUsed.includes(caller.uid)) {
-      return NextResponse.json({ success: false, reason: "already_used", message: "You have already used this promo code." });
-    }
+    const userRef = db.collection("users").doc(caller.uid);
 
-    // Grant one free month. getFirebaseSubscription reads freePlanActive +
-    // freePlanExpiresAt (both Timestamp and ISO-string shapes parse there).
-    const now = new Date();
-    const expiryDate = new Date(now);
-    expiryDate.setMonth(expiryDate.getMonth() + 1);
+    // Atomic transaction prevents concurrent double-redemption and array clobbering.
+    const outcome = await db.runTransaction(async (tx) => {
+      const codeSnap = await tx.get(codeRef);
+      if (!codeSnap.exists) {
+        return { success: false, reason: "invalid", message: "Invalid promo code." };
+      }
+      const data = codeSnap.data() ?? {};
+      if (data.isActive !== true) {
+        return { success: false, reason: "inactive", message: "This promo code is no longer active." };
+      }
+      const expiration = typeof data.expirationDate === "string" ? new Date(data.expirationDate) : null;
+      if (!expiration || expiration < new Date()) {
+        return { success: false, reason: "expired", message: "This promo code has expired." };
+      }
+      const usersUsed: string[] = Array.isArray(data.usersUsed) ? data.usersUsed : [];
+      if (usersUsed.includes(caller.uid)) {
+        return { success: false, reason: "already_used", message: "You have already used this promo code." };
+      }
 
-    // Mark the code used BEFORE granting — the atomic append makes a
-    // double redemption across tabs/devices impossible, and a user who saw
-    // "applied" always has the grant (order chosen deliberately: a crash
-    // between the two burns the code but never grants silently twice).
-    await codeRef.update({ usersUsed: [...usersUsed, caller.uid] });
-    await db.collection("users").doc(caller.uid).set(
-      {
-        promoApplied: code,
-        promoAppliedAt: now.toISOString(),
-        promoExpiresAt: expiryDate.toISOString(),
-        freePlanActive: true,
-        freePlanExpiresAt: expiryDate.toISOString(),
-      },
-      { merge: true }
-    );
+      const now = new Date();
+      const expiryDate = new Date(now);
+      expiryDate.setMonth(expiryDate.getMonth() + 1);
 
-    return NextResponse.json({ success: true, reason: "ok", message: "Promo code applied! You have 1 month of Pro access." });
+      tx.update(codeRef, { usersUsed: FieldValue.arrayUnion(caller.uid) });
+      tx.set(
+        userRef,
+        {
+          promoApplied: code,
+          promoAppliedAt: now.toISOString(),
+          promoExpiresAt: expiryDate.toISOString(),
+          freePlanActive: true,
+          freePlanExpiresAt: expiryDate.toISOString(),
+        },
+        { merge: true }
+      );
+      return { success: true, reason: "ok", message: "Promo code applied! You have 1 month of Pro access." };
+    });
+
+    return NextResponse.json(outcome);
   } catch (error: any) {
     console.error("Promo redemption error:", error?.message ?? error);
     return NextResponse.json({ success: false, reason: "error", message: "Failed to apply promo code" });

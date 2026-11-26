@@ -113,7 +113,7 @@ service cloud.firestore {
           allow read, write: if request.auth != null && request.auth.uid == userId;
         }
 
-        // Quiz attempts, one per quiz run (iOS and web). Schema:
+        // Quiz attempts, one per quiz run (iOS, web, and Android). Schema:
         // docs/superpowers/specs/2026-11-06-quiz-attempts-design.md
         match /quizAttempts/{attemptId} {
           allow read, delete: if request.auth != null && request.auth.uid == userId;
@@ -124,7 +124,7 @@ service cloud.firestore {
                         && request.resource.data.correct is int
                         && request.resource.data.correct >= 0
                         && request.resource.data.correct <= request.resource.data.total
-                        && request.resource.data.clientOrigin in ['ios', 'web'];
+                        && request.resource.data.clientOrigin in ['ios', 'web', 'android'];
         }
       }
     }
@@ -132,7 +132,8 @@ service cloud.firestore {
     // Generation quota — tamper-proof by rules, no service account:
     // counters may only rise by at most 1 per write (or restart on a true
     // rollover, anchored to SERVER time so nobody can jump the date),
-    // chatUsed likewise, freeUsed may only flip on, deletes never.
+    // chatUsed likewise, chatTotal and freeUsed are lifetime-monotonic
+    // (preserved across rollovers), deletes never.
     match /generationQuota/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
 
@@ -140,38 +141,51 @@ service cloud.firestore {
                     && request.resource.data.date == quizliaToday()
                     && request.resource.data.used is int
                     && request.resource.data.used >= 0
-                    && request.resource.data.used <= 1;
+                    && request.resource.data.used <= 1
+                    && request.resource.data.get('chatUsed', 0) is int
+                    && request.resource.data.get('chatUsed', 0) >= 0
+                    && request.resource.data.get('chatUsed', 0) <= 1
+                    && request.resource.data.get('chatTotal', 0) is int
+                    && request.resource.data.get('chatTotal', 0) >= 0
+                    && request.resource.data.get('chatTotal', 0) <= 1;
 
       allow update: if request.auth != null && request.auth.uid == uid
                     && request.resource.data.date == quizliaToday()
+                    && request.resource.data.used is int
+                    && request.resource.data.get('chatUsed', 0) is int
+                    && request.resource.data.get('chatTotal', 0) is int
+                    // Lifetime invariants: freeUsed never flips off, chatTotal
+                    // never decreases and rises by at most 1 per write.
+                    && (!resource.data.get('freeUsed', false)
+                        || request.resource.data.get('freeUsed', false) == true)
+                    && request.resource.data.get('chatTotal', 0) >= resource.data.get('chatTotal', 0)
+                    && request.resource.data.get('chatTotal', 0) <= resource.data.get('chatTotal', 0) + 1
                     && (
-                      // Same day: at most +1 on each counter, never a reset.
+                      // Same day: at most +1 on each daily counter, never a reset.
                       (
                         resource.data.get('date', '') == quizliaToday()
                         && request.resource.data.used >= resource.data.get('used', 0)
                         && request.resource.data.used <= resource.data.get('used', 0) + 1
                         && request.resource.data.get('chatUsed', 0) >= resource.data.get('chatUsed', 0)
                         && request.resource.data.get('chatUsed', 0) <= resource.data.get('chatUsed', 0) + 1
-                        && (!resource.data.get('freeUsed', false)
-                            || request.resource.data.get('freeUsed', false) == true)
                       )
                       // Genuine rollover: doc is from an earlier day.
                       || (
                         resource.data.get('date', '') < quizliaToday()
-                        && request.resource.data.used is int
                         && request.resource.data.used >= 0
                         && request.resource.data.used <= 1
+                        && request.resource.data.get('chatUsed', 0) >= 0
+                        && request.resource.data.get('chatUsed', 0) <= 1
                       )
                     );
 
       allow delete: if false;
     }
 
-    // Promo codes: readable by signed-in clients (redemption checks),
-    // written only via the Admin SDK (generation + import).
+    // Promo codes: server-only via the Admin SDK (generation, import, and
+    // redemption in /api/promo/route.ts). Clients never read or write directly.
     match /promoCodes/{code} {
-      allow read: if request.auth != null;
-      allow write: if false;
+      allow read, write: if false;
     }
   }
 }
