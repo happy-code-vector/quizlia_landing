@@ -143,7 +143,7 @@ export function PaywallDialog({ open, onOpenChange, plans, currentPlan, limitRea
           Terms<span className="sr-only"> (opens in a new tab)</span>
         </a>
         {" · "}
-        <a href="https://sites.google.com/view/quizliai-privacy/home" target="_blank" rel="noopener noreferrer" className={FOOTER_LINK}>
+        <a href="/privacy" target="_blank" rel="noopener noreferrer" className={FOOTER_LINK}>
           Privacy<span className="sr-only"> (opens in a new tab)</span>
         </a>
       </p>
