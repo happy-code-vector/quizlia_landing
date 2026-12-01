@@ -3,7 +3,7 @@ import Image from "next/image"
 import { APP_STORE_URL } from "@/lib/constants"
 import { SUPPORT_EMAIL } from "@/lib/support"
 
-const PRIVACY_URL = "https://sites.google.com/view/quizliai-privacy/home"
+const PRIVACY_URL = "/privacy"
 const TERMS_URL = "https://sites.google.com/view/quizliai-terms/home"
 
 const linkClass =
