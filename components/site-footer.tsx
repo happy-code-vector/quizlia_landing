@@ -4,7 +4,7 @@ import { APP_STORE_URL } from "@/lib/constants"
 import { SUPPORT_EMAIL } from "@/lib/support"
 
 const PRIVACY_URL = "/privacy"
-const TERMS_URL = "https://sites.google.com/view/quizliai-terms/home"
+const TERMS_URL = "https://www.quizliai.com/terms"
 
 const linkClass =
   "inline-flex min-h-11 min-w-11 items-center text-subheadline text-supporting underline-offset-4 hover:text-label hover:underline"
