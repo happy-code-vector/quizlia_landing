@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Check, CircleCheck, RotateCcw, Undo2 } from "lucide-react";
 import { StudySurface, StudyProgress, type Shortcut } from "@/components/app/study/StudySurface";
 
@@ -22,6 +22,8 @@ interface FlashcardStudyModeProps {
   deckTitle?: string;
   /** End-of-deck primary action. Omit when the note has no quiz. */
   onQuiz?: () => void;
+  /** Study timer control for the header (StudyTimerControl). */
+  timer?: ReactNode;
 }
 
 const ICON = { strokeWidth: 1.75, "aria-hidden": true } as const;
@@ -40,7 +42,7 @@ const SHORTCUTS: Shortcut[] = [
  * Every swipe has a button (W-5.7). Marks never leave this component.
  */
 export function FlashcardStudyMode({
-  flashcards, onClose, startIndex = 0, onIndexChange, deckTitle, onQuiz,
+  flashcards, onClose, startIndex = 0, onIndexChange, deckTitle, onQuiz, timer,
 }: FlashcardStudyModeProps) {
   const total = flashcards.length;
   const [index, setIndex] = useState(() => Math.min(Math.max(0, startIndex), Math.max(0, total - 1)));
@@ -219,6 +221,7 @@ export function FlashcardStudyMode({
         onBack={onClose}
         shortcuts={SHORTCUTS}
         onKeyDown={onKeyDown}
+        timer={timer}
         footer={
           <div className="flex flex-col items-center gap-2">
             {onQuiz ? (
@@ -277,6 +280,7 @@ export function FlashcardStudyMode({
       onBack={onClose}
       shortcuts={SHORTCUTS}
       onKeyDown={onKeyDown}
+      timer={timer}
       footer={
         <div className="flex items-center gap-3">
           <button
