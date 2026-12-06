@@ -129,10 +129,9 @@ export default function PrivacyPage() {
               the parent&rsquo;s account under that child profile.
             </li>
             <li>
-              Questions the child asks the tutor are sent to our servers and an AI provider to produce an answer. In
-              the iPhone app we do not save a child&rsquo;s chat history, and the tutor is instructed to use simple
-              language and stay on the study material. On the website, chat history stays in that browser&rsquo;s
-              storage and is not saved to our database.
+              Questions the child asks the tutor are sent to our servers and an AI provider to produce an answer. We
+              do not save a child&rsquo;s chat history, in the app or on the website, and the tutor is instructed to
+              use simple language and stay on the study material.
             </li>
             <li>
               Exam Lens sends the text of the page being scanned to our servers to pick key points. The result is
@@ -170,7 +169,15 @@ export default function PrivacyPage() {
               Account data, profiles, notes, and quiz results: until you delete them or delete your account. Deleting a
               profile in the app deletes that profile&rsquo;s notes and quiz results from our servers.
             </li>
-            <li>Tutor chats: not stored in our database (on the website they stay in your browser).</li>
+            <li>
+              Tutor chats: not stored in our database. On the website, chats on adult profiles stay in your browser;
+              chats on child profiles are not kept.
+            </li>
+            <li>
+              Device records (the random device identifier with plan-limit counters, no name, email, or content): kept
+              so free-plan limits keep working. Deleting your account removes the link between the account and the
+              device.
+            </li>
             <li>Generated study packs and Exam Lens results cached on our servers: up to 7 days.</li>
             <li>
               Purchase and subscription records: as long as the subscription exists and as required for tax and

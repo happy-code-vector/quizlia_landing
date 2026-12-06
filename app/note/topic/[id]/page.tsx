@@ -238,7 +238,7 @@ export default function TopicDetailPage() {
     }
   };
 
-  const chat = useNoteChat(profile?.id ?? null, topicId, topic);
+  const chat = useNoteChat(profile?.id ?? null, topicId, topic, profile?.type === "student");
 
   // The note's Flashcards chip resumes at the saved card too, same as Home's Continue.
   const openFlashcards = () => {

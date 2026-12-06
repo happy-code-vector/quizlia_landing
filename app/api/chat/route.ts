@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Sign in to chat", code: "auth_required" }, { status: 401 });
     }
 
-    let body: { question?: unknown; context?: unknown };
+    let body: { question?: unknown; context?: unknown; profile_type?: unknown };
     try {
       body = await request.json();
     } catch {
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: quota.message, upgrade: quota.status === 429 }, { status: quota.status });
     }
 
-    const result = await chatCore(question, context);
+    const result = await chatCore(question, context, body.profile_type === "child" ? "child" : "adult");
     if (!result.ok) {
       return NextResponse.json({ error: result.message }, { status: result.status });
     }

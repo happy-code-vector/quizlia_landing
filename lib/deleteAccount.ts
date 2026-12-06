@@ -124,6 +124,15 @@ export async function deleteAccount(input: DeleteAccountInput): Promise<DeleteAc
     return failure(error);
   }
 
+  // Remove the account's link from every device record (server-only collection).
+  // Best effort: a failure here must not block deleting the account.
+  try {
+    const idToken = await user.getIdToken();
+    await fetch("/api/account/unlink-devices", { method: "POST", headers: { Authorization: `Bearer ${idToken}` } });
+  } catch (error) {
+    console.error("unlink-devices failed:", error);
+  }
+
   try {
     await user.delete();
   } catch (error) {

@@ -55,8 +55,10 @@ function buildContext(topic: Topic | null) {
   return context;
 }
 
-/** Note chat: history persisted per profile and note (chat_<profileId>_<topicId>), answers from /api/chat. */
-export function useNoteChat(profileId: number | null, topicId: string, topic: Topic | null): NoteChatState {
+/** Note chat: answers from /api/chat. Adult (parent) profiles keep history per profile and
+ *  note in this browser (chat_<profileId>_<topicId>). Student (child) profiles keep none,
+ *  matching iOS (ChatThread.savesThread) and the privacy policy, and get the kid-safe tutor. */
+export function useNoteChat(profileId: number | null, topicId: string, topic: Topic | null, isChild = false): NoteChatState {
   const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
   const [inputText, setInputText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -64,6 +66,11 @@ export function useNoteChat(profileId: number | null, topicId: string, topic: To
   // Restore this note's history once the profile is known.
   useEffect(() => {
     if (profileId === null) return;
+    if (isChild) {
+      // Remove any history saved before child chats stopped being stored.
+      try { localStorage.removeItem(`chat_${profileId}_${topicId}`); } catch { /* blocked */ }
+      return;
+    }
     try {
       const stored = localStorage.getItem(`chat_${profileId}_${topicId}`);
       const parsed = stored ? JSON.parse(stored) : null;
@@ -71,18 +78,18 @@ export function useNoteChat(profileId: number | null, topicId: string, topic: To
     } catch {
       // keep the greeting
     }
-  }, [profileId, topicId]);
+  }, [profileId, topicId, isChild]);
 
   // Persist once there is a real conversation (skips the greeting and typing indicators).
   useEffect(() => {
-    if (profileId === null || !messages.some((m) => m.sender === "user")) return;
+    if (profileId === null || isChild || !messages.some((m) => m.sender === "user")) return;
     const persistable = messages.filter((m) => m.sender === "user" || m.sender === "ai");
     try {
       localStorage.setItem(`chat_${profileId}_${topicId}`, JSON.stringify(persistable));
     } catch {
       // storage full or blocked
     }
-  }, [messages, profileId, topicId]);
+  }, [messages, profileId, topicId, isChild]);
 
   const send = async () => {
     const question = inputText.trim();
@@ -93,7 +100,7 @@ export function useNoteChat(profileId: number | null, topicId: string, topic: To
     try {
       // /api/chat requires a signed-in caller (meters every message), so the
       // request goes through sendChat, which attaches the Firebase ID token.
-      const reply = await sendChat(question, buildContext(topic));
+      const reply = await sendChat(question, buildContext(topic), isChild ? "child" : "adult");
       const text = reply.ok
         ? reply.answer
         : reply.signIn

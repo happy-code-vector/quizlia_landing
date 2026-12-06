@@ -22,7 +22,10 @@ export type ChatResult =
   | { ok: true; answer: string; usage?: { inTokens: number; cachedTokens: number; outTokens: number; thoughtTokens?: number } }
   | { ok: false; status: number; message: string };
 
-export async function chatCore(question: string, context: string): Promise<ChatResult> {
+/** Web note chat. `profile` "child" (a student profile on the web) adds the same
+ *  kid-safe rules the iOS tutor uses (TUTOR_ROLE_CHILD), chosen from the profile kind
+ *  the client sends, never from the question text. */
+export async function chatCore(question: string, context: string, profile: "adult" | "child" = "adult"): Promise<ChatResult> {
   if (!GEMINI_API_KEY) {
     return { ok: false, status: 500, message: "Gemini API key not configured" };
   }
@@ -30,7 +33,8 @@ export async function chatCore(question: string, context: string): Promise<ChatR
     return { ok: false, status: 400, message: "Missing question or context" };
   }
 
-  const fullPrompt = `Document Context:
+  const childRules = profile === "child" ? `${TUTOR_ROLE_CHILD}\n\n` : "";
+  const fullPrompt = `${childRules}Document Context:
 ${context}
 
 User Question:
