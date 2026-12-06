@@ -9,6 +9,7 @@ import { NoteView } from "@/components/app/note/NoteView";
 import type { NoteChatState } from "@/components/app/note/useNoteChat";
 import { FlashcardStudyMode } from "@/components/app/FlashcardStudyMode";
 import { QuizStudyMode } from "@/components/app/QuizStudyMode";
+import { StudyTimerControl, StudyTimerEndDialog, useStudyTimer } from "@/components/app/study/StudyTimer";
 import { ArcadeView } from "@/components/app/arcade/ArcadeView";
 import { Button } from "@/components/ui/button";
 import { ProfilePickerView } from "@/components/app/people/ProfilePickerView";
@@ -188,20 +189,50 @@ const FIXTURE_CHAT: NoteChatState = {
  */
 function StudyFixture({ state }: { state?: string }) {
   const topic = FIXTURE_TOPICS[0];
-  if (state === "flashcards") {
+  if (state === "flashcards" || state === "quiz") return <StudyModeFixture mode={state} />;
+  return <NoteFixture state={state} />;
+}
+
+/**
+ * Study modes with the live study timer (stored in this browser's localStorage). To see the end
+ * dialog, start the timer and set startedAt in localStorage "quizliai.studyTimer" 25 minutes back.
+ */
+function StudyModeFixture({ mode: initial }: { mode: "flashcards" | "quiz" }) {
+  const topic = FIXTURE_TOPICS[0];
+  const [mode, setMode] = useState(initial);
+  const timer = useStudyTimer(topic.id, topic.title);
+  const end = (
+    <StudyTimerEndDialog
+      timer={timer}
+      canQuiz={mode !== "quiz"}
+      onQuiz={() => { timer.close(true); setMode("quiz"); }}
+    />
+  );
+  if (mode === "flashcards") {
     return (
+      <>
       <FlashcardStudyMode
         flashcards={topic.flashcards!}
         startIndex={FIXTURE_POSITIONS[topic.id].index}
         deckTitle={topic.title}
         onClose={noop}
         onQuiz={noop}
+        timer={<StudyTimerControl timer={timer} />}
       />
+      {end}
+      </>
     );
   }
-  if (state === "quiz") {
-    return <QuizStudyMode quizzes={topic.quiz!} topicTitle={topic.title} onClose={noop} />;
-  }
+  return (
+    <>
+      <QuizStudyMode quizzes={topic.quiz!} topicTitle={topic.title} onClose={noop} timer={<StudyTimerControl timer={timer} />} />
+      {end}
+    </>
+  );
+}
+
+function NoteFixture({ state }: { state?: string }) {
+  const topic = FIXTURE_TOPICS[0];
   return (
     <ToastProvider>
       <AppShell profile={FIXTURE_PROFILES[0]} family="study" folders={FIXTURE_FOLDERS} hideUsage>
