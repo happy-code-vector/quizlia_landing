@@ -12,7 +12,7 @@ import { WelcomeFrame } from "./WelcomeFrame";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const SIGNUP_MIN_PASSWORD = 8;
-const TERMS_URL = "https://sites.google.com/view/quizliai-terms/home";
+const TERMS_URL = "https://www.quizliai.com/terms";
 const PRIVACY_URL = "/privacy";
 
 const emailError = (v: string) =>

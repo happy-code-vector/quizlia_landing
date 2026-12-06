@@ -4,6 +4,12 @@ import { SiteFooter } from "@/components/site-footer"
 
 const URL = "https://www.quizliai.com/privacy"
 const CONTACT_EMAIL = "ahmad@foodpic.app"
+const EFFECTIVE_DATE = "December 6, 2026"
+// COPPA (16 CFR 312.4(d)(1)) requires the operator's mailing address and
+// phone number in this notice. AR fills these in before this page merges;
+// the contact lines below render only once they are set.
+const OPERATOR_ADDRESS = ""
+const OPERATOR_PHONE = ""
 
 export const metadata: Metadata = {
   title: "Privacy Policy | QuizliAI",
@@ -13,7 +19,7 @@ export const metadata: Metadata = {
 }
 
 const providers = [
-  "Google Firebase (Authentication, Firestore database, App Check, Analytics): account data, stored content, usage events.",
+  "Google Firebase (Authentication, Firestore database, App Check, Analytics): account data, stored content, and usage events from adult profiles.",
   "Google Gemini API: the content you upload or paste, and your requests, to generate study material.",
   "Anthropic (Claude): transcript text from YouTube videos you submit, to generate study material.",
   "Supadata and TranscriptAPI: the YouTube link you submit, to fetch its transcript.",
@@ -30,7 +36,7 @@ const collected: [string, string][] = [
   ],
   [
     "Profiles.",
-    "Each profile you create stores a name you type and an age. Child profiles work the same way.",
+    "Each profile stores what the account holder enters when creating it: a name, an age, an avatar, a grade or education level, and favorite topics. A parent creates and edits every child profile.",
   ],
   [
     "Your study content.",
@@ -50,7 +56,7 @@ const collected: [string, string][] = [
   ],
   [
     "Device and usage information.",
-    "We create a random device identifier stored on your device. We also collect app usage events (for example, screens viewed, quizzes started and finished, and paywall views), the app version, device model, operating system version, and an approximate location derived from your IP address. Usage events do not include names, email addresses, or text you type.",
+    "We create a random device identifier stored on your device and send it with each request to our servers, to enforce plan limits and protect the service. While an adult profile is active, or before any profile is chosen, we also collect app usage events through Google Firebase Analytics (for example, screens viewed, quizzes started and finished, and paywall views), the app version, device model, operating system version, and an approximate location derived from your IP address. Usage events do not include names, email addresses, or text you type. No usage events are collected while a child profile is active.",
   ],
 ]
 
@@ -71,7 +77,7 @@ export default function PrivacyPage() {
       <SiteHeader />
       <main id="main" className="mx-auto w-full max-w-[45rem] px-4 pb-16 pt-8 md:px-6 lg:pt-12">
         <h1 className="font-serif text-large-title text-label">QuizliAI Privacy Policy</h1>
-        <p className="mt-3 text-callout text-supporting">Effective date: December 1, 2026</p>
+        <p className="mt-3 text-callout text-supporting">Effective date: {EFFECTIVE_DATE}</p>
         <p className="mt-4 text-body text-label">
           QuizliAI (&ldquo;the app&rdquo;) is operated by Ahmad Rasheed (&ldquo;we&rdquo;). This policy explains what the
           app collects, why, who receives it, and your choices. Contact:{" "}
@@ -90,7 +96,7 @@ export default function PrivacyPage() {
           <p>
             To provide the app: create your account, generate quizzes, flashcards, and study guides, sync your notes
             across devices, enforce free-plan limits, and manage subscriptions. To understand and improve the app
-            through aggregated analytics. We do not use your data for advertising, we do not track you across other
+            through aggregated analytics on adult profiles. We do not use your data for advertising, we do not track you across other
             companies&rsquo; apps or websites, and we do not sell your personal information.
           </p>
         </Section>
@@ -109,28 +115,81 @@ export default function PrivacyPage() {
 
         <Section title="4. Children">
           <p>
-            QuizliAI is built for families and students. Children under 13 may use the app only through a parent or
-            guardian account, or through a school. Child profiles store a name and age chosen by the parent. We do not
-            knowingly collect other personal information from children, and we do not show ads. Usage analytics run on
-            child profiles but contain no names or typed text. A parent or guardian can review or delete a child&rsquo;s
-            data in the app or by emailing us.
+            QuizliAI is built for families. Children use the app through a child profile inside a parent&rsquo;s
+            account, on a device the parent has set up. Children do not have their own accounts, passwords, or
+            sign-in, and a child cannot create a profile. The parent creates each child profile and enters its name,
+            age, avatar, grade or education level, and favorite topics.
+          </p>
+          <p>While a child profile is active:</p>
+          <ul className="list-disc space-y-2 pl-6">
+            <li>
+              Study material the child adds (notes, photos, camera scans, PDFs, pasted text, and YouTube links) is sent
+              to our servers and to the AI providers listed in section 3 to generate study material. If the parent has
+              an account, the material and the notes, quizzes, flashcards, and quiz results made from it are stored in
+              the parent&rsquo;s account under that child profile.
+            </li>
+            <li>
+              Questions the child asks the tutor are sent to our servers and an AI provider to produce an answer. In
+              the iPhone app we do not save a child&rsquo;s chat history, and the tutor is instructed to use simple
+              language and stay on the study material. On the website, chat history stays in that browser&rsquo;s
+              storage and is not saved to our database.
+            </li>
+            <li>
+              Exam Lens sends the text of the page being scanned to our servers to pick key points. The result is
+              cached for up to 7 days under a fingerprint of the page, not linked to an account or profile.
+            </li>
+            <li>
+              No Firebase Analytics usage events are collected. The random device identifier described in section 1
+              is still sent with requests so plan limits and security checks work.
+            </li>
+            <li>There are no ads, no tracking across other companies&rsquo; apps or websites, and no sale of data.</li>
+          </ul>
+          <p>
+            We share a child&rsquo;s information only with the service providers in section 3, and only to run the
+            app. They may not use it for their own advertising.
+          </p>
+          <p>
+            <strong className="font-semibold">Parents&rsquo; choices.</strong> A parent can review a child&rsquo;s
+            notes and results in the app at any time, edit the child profile, delete the child profile (which deletes
+            that profile&rsquo;s notes and quiz results from our servers), or delete the whole account. A parent can
+            also email us to review what we hold about their child, have it deleted, or stop any further collection.
+            We will verify that the request comes from the account holder before acting on it.
+          </p>
+          <p>
+            Contact for children&rsquo;s data requests: Ahmad Rasheed,{" "}
+            <a href={`mailto:${CONTACT_EMAIL}`} className="underline underline-offset-4">{CONTACT_EMAIL}</a>
+            {OPERATOR_ADDRESS ? <>, {OPERATOR_ADDRESS}</> : null}
+            {OPERATOR_PHONE ? <>, {OPERATOR_PHONE}</> : null}.
           </p>
         </Section>
 
         <Section title="5. Retention and deletion">
+          <p>We keep each kind of data only as long as it is needed for the purpose we collected it for:</p>
+          <ul className="list-disc space-y-2 pl-6">
+            <li>
+              Account data, profiles, notes, and quiz results: until you delete them or delete your account. Deleting a
+              profile in the app deletes that profile&rsquo;s notes and quiz results from our servers.
+            </li>
+            <li>Tutor chats: not stored in our database (on the website they stay in your browser).</li>
+            <li>Generated study packs and Exam Lens results cached on our servers: up to 7 days.</li>
+            <li>
+              Purchase and subscription records: as long as the subscription exists and as required for tax and
+              accounting.
+            </li>
+          </ul>
           <p>
-            We keep account data and stored content until you delete it or delete your account. You can delete your
-            account in the app under Settings, Delete Account, which removes your cloud profiles, notes, and quiz
-            results and deletes your sign-in. You can also email us to request deletion. Subscriptions are managed
-            through Apple (or Stripe on the web) and must be cancelled there. Backups and provider logs are removed on
-            their normal schedules. Content you send to AI providers for processing is handled under those
-            providers&rsquo; retention terms.
+            You can delete your account in the app under Settings, Delete Account, which removes your cloud profiles,
+            notes, folders, and quiz results and deletes your sign-in. You can also email us to request deletion.
+            Subscriptions are managed through Apple (or Stripe on the web) and must be cancelled there. Backups and
+            provider logs are removed on their normal schedules. Content you send to AI providers for processing is
+            handled under those providers&rsquo; retention terms.
           </p>
         </Section>
 
         <Section title="6. Security">
           <p>
-            We use encryption in transit, account-based access rules, and App Check. No online service is completely
+            We use encryption in transit, account-based access rules so each account can read only its own data, and
+            App Check. No online service is completely
             secure, so we cannot guarantee absolute security.
           </p>
         </Section>
@@ -148,8 +207,7 @@ export default function PrivacyPage() {
 
         <Section title="9. Changes">
           <p>
-            We may update this policy. We will change the effective date above and, for significant changes, tell you
-            in the app.
+            We may update this policy. We will post the new version on this page and change the effective date above.
           </p>
         </Section>
 
@@ -157,6 +215,8 @@ export default function PrivacyPage() {
           <p>
             Ahmad Rasheed,{" "}
             <a href={`mailto:${CONTACT_EMAIL}`} className="underline underline-offset-4">{CONTACT_EMAIL}</a>
+            {OPERATOR_ADDRESS ? <>, {OPERATOR_ADDRESS}</> : null}
+            {OPERATOR_PHONE ? <>, {OPERATOR_PHONE}</> : null}
           </p>
         </Section>
       </main>

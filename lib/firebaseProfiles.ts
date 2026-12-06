@@ -14,6 +14,7 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { emailToDocId, currentUserDocId } from "./firebaseSubscription";
+import { PROFILE_SUBCOLLECTIONS } from "@/lib/account-delete";
 
 export interface SyncedProfile {
   id: string; // Firebase doc ID
@@ -155,14 +156,18 @@ export async function deleteProfileFromFirebase(
     const userDocId = currentUserDocId(email);
     const profileRef = doc(db, "users", userDocId, "profiles", profileId.toString());
 
-    // Firestore deletes don't cascade — remove the profile's notes first
-    // so no orphaned note docs survive under the deleted profile.
+    // Firestore deletes don't cascade — remove every subcollection the apps
+    // write under a profile (notes, folders, quizAttempts; same list as
+    // account deletion and iOS deleteRemoteProfile) so no orphaned docs,
+    // including a child's quiz results, survive the deleted profile.
     // (Public study guides live in the top-level "notes" collection and
     // are never touched by user/profile deletion.)
-    const notesRef = collection(db, "users", userDocId, "profiles", profileId.toString(), "notes");
-    const notesSnap = await getDocs(notesRef);
-    for (const noteDoc of notesSnap.docs) {
-      await deleteDoc(noteDoc.ref);
+    for (const sub of PROFILE_SUBCOLLECTIONS) {
+      const subRef = collection(db, "users", userDocId, "profiles", profileId.toString(), sub);
+      const subSnap = await getDocs(subRef);
+      for (const d of subSnap.docs) {
+        await deleteDoc(d.ref);
+      }
     }
 
     await deleteDoc(profileRef);
