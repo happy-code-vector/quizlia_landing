@@ -22,6 +22,8 @@ interface StudySurfaceProps {
   /** Docked bottom bar (the one rust capsule lives here). */
   footer?: ReactNode;
   headingRef?: Ref<HTMLHeadingElement>;
+  /** Study timer control (StudyTimerControl), shown before the shortcuts button. */
+  timer?: ReactNode;
   children: ReactNode;
 }
 
@@ -33,7 +35,7 @@ const ICON = { strokeWidth: 1.75, "aria-hidden": true } as const;
  * inside this surface, never globally (W-5.6, WCAG 2.1.4).
  */
 export function StudySurface({
-  title, subtitle, backLabel, onBack, shortcuts, onKeyDown, footer, headingRef, children,
+  title, subtitle, backLabel, onBack, shortcuts, onKeyDown, footer, headingRef, timer, children,
 }: StudySurfaceProps) {
   const [showKeys, setShowKeys] = useState(false);
 
@@ -54,7 +56,7 @@ export function StudySurface({
       <a href="#main" className="skip-link">Skip to content</a>
       <div aria-hidden="true" className="family-surface family-study" />
 
-      <header className="grid h-14 shrink-0 grid-cols-[3rem_minmax(0,1fr)_3rem] items-center border-b border-divider px-1 sm:px-2" style={{ background: "var(--study-top)" }}>
+      <header className="grid h-14 shrink-0 grid-cols-[minmax(3rem,auto)_minmax(0,1fr)_minmax(3rem,auto)] items-center border-b border-divider px-1 sm:px-2" style={{ background: "var(--study-top)" }}>
         <button
           type="button"
           onClick={onBack}
@@ -67,14 +69,17 @@ export function StudySurface({
           <h1 ref={headingRef} tabIndex={-1} className="text-headline">{title}</h1>
           {subtitle && <p className="w-full truncate text-footnote text-supporting">{subtitle}</p>}
         </div>
-        <button
-          type="button"
-          onClick={() => setShowKeys(true)}
-          aria-label="Keyboard shortcuts"
-          className="flex size-11 items-center justify-center justify-self-end rounded-full text-supporting hover:bg-hover-fill hover:text-label"
-        >
-          <Keyboard {...ICON} className="size-5" />
-        </button>
+        <div className="flex items-center justify-self-end">
+          {timer}
+          <button
+            type="button"
+            onClick={() => setShowKeys(true)}
+            aria-label="Keyboard shortcuts"
+            className={`size-11 items-center justify-center rounded-full text-supporting hover:bg-hover-fill hover:text-label ${timer ? "hidden pointer-fine:flex" : "flex"}`}
+          >
+            <Keyboard {...ICON} className="size-5" />
+          </button>
+        </div>
       </header>
 
       <main id="main" className="flex min-h-0 flex-1 flex-col overflow-y-auto">

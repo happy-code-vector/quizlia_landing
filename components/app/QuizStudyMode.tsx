@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowRight, CircleCheck, CircleX, Share2 } from "lucide-react";
 import { MarkdownText } from "@/components/app/MarkdownText";
 import { StudySurface, StudyProgress, type Shortcut } from "@/components/app/study/StudySurface";
@@ -25,6 +25,8 @@ interface QuizStudyModeProps {
   onClose: () => void;
   /** Called once each time a run finishes (also after Try again). */
   onComplete?: (result: QuizRunResult) => void;
+  /** Study timer control for the header (StudyTimerControl). */
+  timer?: ReactNode;
 }
 
 interface Answer {
@@ -50,7 +52,7 @@ const SHORTCUTS: Shortcut[] = [
  * color alone (W-9.6). No live score while answering, matching the games (2026-11-05). The bear
  * appears only on the result screen.
  */
-export function QuizStudyMode({ quizzes, topicTitle, onClose, onComplete }: QuizStudyModeProps) {
+export function QuizStudyMode({ quizzes, topicTitle, onClose, onComplete, timer }: QuizStudyModeProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Answer[]>([]);
@@ -177,6 +179,7 @@ export function QuizStudyMode({ quizzes, topicTitle, onClose, onComplete }: Quiz
         onBack={onClose}
         shortcuts={SHORTCUTS}
         onKeyDown={onKeyDown}
+        timer={timer}
         footer={
           <div className="flex flex-col items-center gap-2">
             <button type="button" onClick={handleTryAgain} className="btn-primary min-h-12 w-full">Try again</button>
@@ -234,6 +237,7 @@ export function QuizStudyMode({ quizzes, topicTitle, onClose, onComplete }: Quiz
       onBack={onClose}
       shortcuts={SHORTCUTS}
       onKeyDown={onKeyDown}
+      timer={timer}
       footer={
         answered ? (
           <button ref={nextRef} type="button" onClick={handleNext} className="btn-primary min-h-12 w-full">

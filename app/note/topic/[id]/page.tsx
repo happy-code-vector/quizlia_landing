@@ -18,6 +18,7 @@ import { readStudyPosition, writeStudyPosition } from "@/lib/studyPosition";
 import { AppShell } from "@/components/app/shell/AppShell";
 import { NoteView } from "@/components/app/note/NoteView";
 import { useNoteChat } from "@/components/app/note/useNoteChat";
+import { StudyTimerControl, StudyTimerEndDialog, useStudyTimer } from "@/components/app/study/StudyTimer";
 
 interface Profile {
   id: number;
@@ -111,9 +112,16 @@ export default function TopicDetailPage() {
   }, [router, topicId]);
 
   // Home's Continue links here with ?study=flashcards: open study mode at the saved card.
+  // The study timer's end dialog links here with ?study=quiz when it was started on another note.
   useEffect(() => {
     if (studyLinkHandled.current || !topic || !profile) return;
-    if (searchParams?.get("study") !== "flashcards" || !topic.flashcards?.length) return;
+    const study = searchParams?.get("study");
+    if (study === "quiz" && topic.quiz?.length) {
+      studyLinkHandled.current = true;
+      setStudyMode("quiz");
+      return;
+    }
+    if (study !== "flashcards" || !topic.flashcards?.length) return;
     studyLinkHandled.current = true;
     setFlashStart(readStudyPosition(profile.id, topicId)?.index ?? 0);
     setStudyMode("flashcards");
@@ -239,6 +247,18 @@ export default function TopicDetailPage() {
   };
 
   const chat = useNoteChat(profile?.id ?? null, topicId, topic);
+  const timer = useStudyTimer(topicId, topic?.title ?? "");
+  const timerControl = <StudyTimerControl timer={timer} />;
+  const timerNoteId = timer.session?.noteId;
+  const timerOnThisNote = timerNoteId === topicId;
+  // On this note: the quiz opens in place (hidden while it is already open). On another note: go there.
+  const timerCanQuiz = timerOnThisNote ? !!topic?.quiz?.length && studyMode !== "quiz" : !!timerNoteId;
+  const openTimerQuiz = () => {
+    timer.close(true);
+    if (timerOnThisNote) setStudyMode("quiz");
+    else if (timerNoteId) router.push(`/note/topic/${timerNoteId}?study=quiz`);
+  };
+  const timerEnd = <StudyTimerEndDialog timer={timer} canQuiz={timerCanQuiz} onQuiz={openTimerQuiz} />;
 
   // The note's Flashcards chip resumes at the saved card too, same as Home's Continue.
   const openFlashcards = () => {
@@ -272,6 +292,7 @@ export default function TopicDetailPage() {
   // Study mode overlays (full screen)
   if (studyMode === "flashcards" && topic.flashcards) {
     return (
+      <>
       <FlashcardStudyMode
         flashcards={topic.flashcards}
         startIndex={flashStart}
@@ -279,12 +300,16 @@ export default function TopicDetailPage() {
         onClose={closeStudy}
         deckTitle={topic.title}
         onQuiz={topic.quiz?.length ? () => setStudyMode("quiz") : undefined}
+        timer={timerControl}
       />
+      {timerEnd}
+      </>
     );
   }
 
   if (studyMode === "quiz" && topic.quiz) {
     return (
+      <>
       <QuizStudyMode
         quizzes={topic.quiz}
         topicTitle={topic.title}
@@ -294,7 +319,10 @@ export default function TopicDetailPage() {
             void recordQuizAttempt(profile, { noteId: topicId, noteTitle: topic.title, ...result });
           }
         }}
+        timer={timerControl}
       />
+      {timerEnd}
+      </>
     );
   }
 
@@ -319,6 +347,7 @@ export default function TopicDetailPage() {
         }}
       />
       <GamePicker noteId={topicId} profileId={profile.id} open={playOpen} onClose={() => setPlayOpen(false)} />
+      {timerEnd}
     </AppShell>
   );
 }
