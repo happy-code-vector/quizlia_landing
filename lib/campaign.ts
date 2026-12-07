@@ -14,3 +14,14 @@ export function studyCampaign(slug: string, surface: Surface = "s"): string {
 export function studyStoreUrl(slug: string, surface: Surface = "s"): string {
   return `${APP_STORE_URL}?pt=${APPLE_PROVIDER_TOKEN}&ct=${encodeURIComponent(studyCampaign(slug, surface))}&mt=8`
 }
+
+// Traffic from a video. The short address redirects to /study/<slug>?v=<alias>, and the page tags App Store links with
+// v-<alias>-<surface> (for example v-ww1-s). One code per video; the surface letter is the same as above.
+export function cleanVideoCode(raw: string | null | undefined): string | null {
+  const v = (raw ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12)
+  return v || null
+}
+
+export function videoCampaign(video: string, surface: Surface | string): string {
+  return `v-${video}-${String(surface).charAt(0)}`.slice(0, 30)
+}

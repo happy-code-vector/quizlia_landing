@@ -9,6 +9,7 @@ import { Quiz } from "@/components/study/Quiz"
 import { VideoEmbed } from "@/components/study/VideoEmbed"
 import { JsonLd } from "@/components/study/JsonLd"
 import { DownloadRail } from "@/components/study/DownloadRail"
+import { VideoSource } from "@/components/study/VideoSource"
 import { studyStoreUrl } from "@/lib/campaign"
 import { getStudyPage, studyPages } from "@/content/study/pages"
 
@@ -73,6 +74,7 @@ export default async function StudyPageRoute({ params }: Props) {
           ],
         }}
       />
+      <VideoSource />
       <SiteHeader />
       <main id="main" className="mx-auto w-full max-w-[45rem] px-4 pb-28 pt-8 md:px-6 lg:pb-16 lg:pt-12">
         <p className="text-subheadline font-semibold text-rust-on-tint">{page.subject}</p>

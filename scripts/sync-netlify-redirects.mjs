@@ -12,7 +12,7 @@ const END = "# END short-address redirects"
 let block = `${START}\n# Generated from content/study/aliases.js by scripts/sync-netlify-redirects.mjs. Do not edit by hand.\n`
 for (const [alias, slug] of Object.entries(aliases)) {
   for (const host of ["https://quizliai.com", "https://www.quizliai.com"]) {
-    block += `[[redirects]]\n  from = "${host}/${alias}"\n  to = "https://www.quizliai.com/study/${slug}"\n  status = 302\n  force = true\n`
+    block += `[[redirects]]\n  from = "${host}/${alias}"\n  to = "https://www.quizliai.com/study/${slug}?v=${alias}"\n  status = 302\n  force = true\n`
   }
 }
 block += `${END}\n`
