@@ -63,6 +63,32 @@ async function patchDevice(
   }
 }
 
+/** Meter with the limit check INSIDE the transaction: the old
+ *  read→check→write shape let concurrent requests from one device both
+ *  pass the same count (a fresh device could burn several free notes in
+ *  parallel). `build` sees the committed doc and returns the patch plus
+ *  the verdict; a rejected build still touches updatedAt so the
+ *  transaction has a write. */
+async function meterDevice(
+  deviceId: string,
+  build: (doc: DeviceDoc) => { patch: Partial<DeviceDoc>; result: QuotaResult }
+): Promise<QuotaResult> {
+  const db = await getAdminDb();
+  const ref = db.collection("devices").doc(deviceId);
+  try {
+    let verdict!: { patch: Partial<DeviceDoc>; result: QuotaResult };
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const doc = (snap.data() as DeviceDoc) ?? {};
+      verdict = build(doc);
+      tx.set(ref, { ...verdict.patch, updatedAt: new Date().toISOString() }, { merge: true });
+    });
+    return verdict.result;
+  } catch {
+    return { ok: false, status: 500, message: "Quota update conflict, try again." };
+  }
+}
+
 /** Mirrors meterGeneration() from lib/quota.ts for device callers.
  *  `setId` dedupes retries (same semantics as quota.ts recentSets) — a
  *  paid device retrying a failed video generation burns one unit, not one
@@ -78,32 +104,28 @@ export async function meterDeviceGeneration(
     return { ok: true };
   }
 
-  if (plan === "free") {
-    if (doc.freeUsed) {
-      return { ok: false, status: 429, message: "Your free note has been used. Upgrade to keep generating." };
+  return meterDevice(deviceId, (d) => {
+    const date = today();
+    const sameDay = d.date === date;
+    if (plan === "free") {
+      if (d.freeUsed) {
+        return { patch: {}, result: { ok: false, status: 429, message: "Your free note has been used. Upgrade to keep generating." } };
+      }
+      return {
+        patch: { date, used: (sameDay ? d.used ?? 0 : 0) + 1, freeUsed: true, ...(setId && { recentSets: [setId] }) },
+        result: { ok: true },
+      };
     }
-    const ok = await patchDevice(deviceId, (d) => ({
-      date: today(),
-      used: (d.date === today() ? d.used ?? 0 : 0) + 1,
-      freeUsed: true,
-      ...(setId && { recentSets: [setId] }),
-    }));
-    return ok ? { ok: true } : { ok: false, status: 500, message: "Quota update conflict, try again." };
-  }
-
-  const limit = plan === "family" ? GENERATION_LIMITS.family : GENERATION_LIMITS.individual;
-  const used = doc.date === today() ? doc.used ?? 0 : 0;
-  if (used >= limit) {
-    return { ok: false, status: 429, message: `Daily limit reached (${limit} generations per day). Resets at midnight.` };
-  }
-  const ok = await patchDevice(deviceId, (d) => ({
-    date: today(),
-    used: (d.date === today() ? d.used ?? 0 : 0) + 1,
-    ...(setId && {
-      recentSets: [...(d.date === today() ? d.recentSets ?? [] : []), setId].slice(-10),
-    }),
-  }));
-  return ok ? { ok: true } : { ok: false, status: 500, message: "Quota update conflict, try again." };
+    const limit = plan === "family" ? GENERATION_LIMITS.family : GENERATION_LIMITS.individual;
+    const used = sameDay ? d.used ?? 0 : 0;
+    if (used >= limit) {
+      return { patch: {}, result: { ok: false, status: 429, message: `Daily limit reached (${limit} generations per day). Resets at midnight.` } };
+    }
+    return {
+      patch: { date, used: used + 1, ...(setId && { recentSets: [...(sameDay ? d.recentSets ?? [] : []), setId].slice(-10) }) },
+      result: { ok: true },
+    };
+  });
 }
 
 /** Mirrors meterChat() from lib/quota.ts for device callers. Paid keeps
@@ -114,29 +136,26 @@ export async function meterDeviceChat(
   deviceId: string,
   plan: PlanKind = "free"
 ): Promise<QuotaResult> {
-  const doc = await readDevice(deviceId);
-
-  if (plan === "free") {
-    if ((doc.chatTotal ?? 0) >= 10) {
-      return { ok: false, status: 429, message: "You've used your free chat messages. Upgrade to keep chatting." };
+  return meterDevice(deviceId, (d) => {
+    const date = today();
+    if (plan === "free") {
+      if ((d.chatTotal ?? 0) >= 10) {
+        return { patch: {}, result: { ok: false, status: 429, message: "You've used your free chat messages. Upgrade to keep chatting." } };
+      }
+      return {
+        patch: { chatDate: date, chatUsed: (d.chatDate === date ? d.chatUsed ?? 0 : 0) + 1, chatTotal: (d.chatTotal ?? 0) + 1 },
+        result: { ok: true },
+      };
     }
-    const ok = await patchDevice(deviceId, (d) => ({
-      chatDate: today(),
-      chatUsed: (d.chatDate === today() ? d.chatUsed ?? 0 : 0) + 1,
-      chatTotal: (d.chatTotal ?? 0) + 1,
-    }));
-    return ok ? { ok: true } : { ok: false, status: 500, message: "Quota update conflict, try again." };
-  }
-
-  const used = doc.chatDate === today() ? doc.chatUsed ?? 0 : 0;
-  if (used >= 100) {
-    return { ok: false, status: 429, message: "Daily limit reached. Try again tomorrow." };
-  }
-  const ok = await patchDevice(deviceId, (d) => ({
-    chatDate: today(),
-    chatUsed: (d.chatDate === today() ? d.chatUsed ?? 0 : 0) + 1,
-  }));
-  return ok ? { ok: true } : { ok: false, status: 500, message: "Quota update conflict, try again." };
+    const used = d.chatDate === date ? d.chatUsed ?? 0 : 0;
+    if (used >= 100) {
+      return { patch: {}, result: { ok: false, status: 429, message: "Daily limit reached. Try again tomorrow." } };
+    }
+    return {
+      patch: { chatDate: date, chatUsed: used + 1 },
+      result: { ok: true },
+    };
+  });
 }
 
 /** Exam Lens scans (AR 2026-10-29): free devices 3/day, entitled 50/day —
@@ -145,18 +164,17 @@ export async function meterDeviceChat(
  *  budget lands (items 22-28) entitled scans move to the purchaser's
  *  budgetKey — isolated here so that swap touches one function. */
 export async function meterDeviceScan(deviceId: string, limit: number): Promise<QuotaResult> {
-  const doc = await readDevice(deviceId);
-  const used = doc.scanDate === today() ? doc.scanUsed ?? 0 : 0;
-  if (used >= limit) {
-    return { ok: false, status: 429, message: "Daily scan limit reached. Resets at midnight." };
-  }
-  const ok = await patchDevice(deviceId, (d) => ({
-    scanDate: today(),
-    scanUsed: (d.scanDate === today() ? d.scanUsed ?? 0 : 0) + 1,
-  }));
-  return ok
-    ? { ok: true }
-    : { ok: false, status: 500, message: "Quota update conflict, try again." };
+  return meterDevice(deviceId, (d) => {
+    const date = today();
+    const used = d.scanDate === date ? d.scanUsed ?? 0 : 0;
+    if (used >= limit) {
+      return { patch: {}, result: { ok: false, status: 429, message: "Daily scan limit reached. Resets at midnight." } };
+    }
+    return {
+      patch: { scanDate: date, scanUsed: used + 1 },
+      result: { ok: true },
+    };
+  });
 }
 
 /** 503 busy must not consume a scan (item 42: errors are never metered). */
