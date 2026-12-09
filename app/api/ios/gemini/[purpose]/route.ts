@@ -326,6 +326,21 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
               const streamLink = body.content.replace(/^Analyze the following link:\s*/i, "").trim();
               if (streamLink) await putCachedStudyPackForLink(streamLink, pack);
             }
+            // Streamed packs skipped recordSpend entirely: the most expensive
+            // flow (3 model calls) was invisible to the budget meter and the
+            // nightly report. streamStudyPack returns no usage, so record the
+            // same worst-case numbers the pre-call check reserved.
+            // shortcut: over-reports until streamStudyPack exposes real usage
+            if (budgetKey && budgetPlan) {
+              await recordSpend(
+                budgetKey,
+                budgetPlan,
+                "gemini-3.1-flash-lite",
+                sourceEstTokens,
+                0,
+                65536
+              );
+            }
             timingLog("generation", {
               source: body.mimeType === "video/youtube" ? "youtube" : "text",
               type: "study_pack",

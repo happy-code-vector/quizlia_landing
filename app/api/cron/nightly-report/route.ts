@@ -31,7 +31,17 @@ export async function GET(request: NextRequest) {
   }
 
   const db = await getAdminDb();
-  const snap = await db.collection("usage").limit(500).get();
+  // Paginate: every free account adds a uid:-keyed doc, so a single
+  // limit(500) silently truncated the report once usage passed 500 keys.
+  const docs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  for (;;) {
+    let query = db.collection("usage").limit(500);
+    if (docs.length) query = query.startAfter(docs[docs.length - 1]);
+    const page = await query.get();
+    docs.push(...page.docs);
+    if (page.docs.length < 500) break;
+  }
+  const snap = { docs } as const;
 
   const periodIds = new Set<string>();
   for (const plan of Object.keys(BUDGETS) as BudgetPlan[]) periodIds.add(periodIdFor(plan));

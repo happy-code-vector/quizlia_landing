@@ -30,6 +30,24 @@ export async function POST(request: NextRequest) {
   try {
     const db = await getAdminDb();
 
+    // Brute-force dam: 20 code attempts per signed-in caller per hour.
+    // Counts every attempt (hit or miss) so guessing cannot run hot.
+    const attemptRef = db.collection("promoAttempts").doc(caller.uid);
+    const attemptSnap = await attemptRef.get();
+    const attempt = attemptSnap.data() ?? {};
+    const windowStart = typeof attempt.windowStart === "string" ? Date.parse(attempt.windowStart) : 0;
+    const inWindow = Date.now() - windowStart < 3_600_000;
+    if (inWindow && (attempt.attempts ?? 0) >= 20) {
+      return NextResponse.json({ success: false, reason: "rate_limited", message: "Too many attempts. Try again later." }, { status: 429 });
+    }
+    await attemptRef.set(
+      {
+        attempts: inWindow ? (attempt.attempts ?? 0) + 1 : 1,
+        ...(inWindow ? {} : { windowStart: new Date().toISOString() }),
+      },
+      { merge: true }
+    );
+
     // Validate the code document first (same rules as the iOS app).
     const codeRef = db.collection("promoCodes").doc(code);
     const codeSnap = await codeRef.get();

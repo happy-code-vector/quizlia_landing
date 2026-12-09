@@ -34,7 +34,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .env
-*.json
+# Explicit, never a blanket *.json: that rule silently untracked the study
+# alias map on 2026-11-17 and broke the Netlify build.
+firebase-service-account.json
 
 # Apple root CA (public cert) used by lib/storekit-verify.ts — not a secret
 !lib/certs/*.pem

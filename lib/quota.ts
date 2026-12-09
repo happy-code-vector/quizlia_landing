@@ -50,7 +50,10 @@ async function restGet(path: string, token: string): Promise<any | null> {
   const response = await fetch(`${FIRESTORE_BASE}/${path}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!response.ok) return null;
+  // 404 = no doc yet (fresh quota). Any other failure must FAIL CLOSED: a
+  // 500 read as "no doc" re-granted used free notes (freeUsed read absent).
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`quota read failed (${response.status}): ${path}`);
   return response.json();
 }
 

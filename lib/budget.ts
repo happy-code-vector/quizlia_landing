@@ -22,7 +22,7 @@ export const MODEL_PRICES = {
 export type MeteredModel = keyof typeof MODEL_PRICES;
 
 // Budget table (item 23, AR's own figures, weekly corrected to $7.99):
-// cents per period. Trial is TOTAL (no period).
+// cents per period.
 export const BUDGETS = {
   individual: { cents: 142, kind: "month" },
   family: { cents: 283, kind: "month" },
@@ -41,8 +41,8 @@ export function costCents(
     ((inTokens - Math.min(cachedTokens, inTokens)) * pin +
       Math.min(cachedTokens, inTokens) * pcached +
       outTokens * pout) *
-      1000000 /* tokens→1M scale, dollars→cents */
-      / 1e6
+      100 /* dollars→cents */
+      / 1e6 /* tokens→1M scale */
   );
 }
 
@@ -50,7 +50,7 @@ export function costCents(
  *  the output price. */
 export function estimateCents(model: MeteredModel, estInputTokens: number, maxOutputTokens: number): number {
   const [, , pout] = MODEL_PRICES[model];
-  return Math.ceil((estInputTokens * MODEL_PRICES[model][0] + maxOutputTokens * pout) * 1000000 / 1e6);
+  return Math.ceil((estInputTokens * MODEL_PRICES[model][0] + maxOutputTokens * pout) * 100 / 1e6);
 }
 
 // ---- period ids and reset dates (UTC, like every date in this codebase)
@@ -93,6 +93,11 @@ export function dailyAllowanceCents(plan: BudgetPlan, at = new Date()): number {
 //        spentCents, byModel: { [model]: { calls, inTokens, outTokens, cents } },
 //        days: { [date]: spentCents } } }, updatedAt }
 
+// The period-total field name, shared by readSpend and recordSpend so the
+// two cannot drift apart again (they did once: periodSpentCents vs
+// spentCents made the period cap read a permanent 0).
+const PERIOD_SPENT_FIELD = "spentCents";
+
 export interface SpendUsage {
   periodSpentCents?: number;
   daySpentCents?: number;
@@ -105,7 +110,7 @@ async function readSpend(budgetKey: string, periodId: string, day: string): Prom
     const doc = (snap.data() ?? {}) as { periods?: Record<string, SpendUsage & { days?: Record<string, number> }> };
     const period = doc.periods?.[periodId];
     return {
-      periodSpentCents: period?.periodSpentCents ?? 0,
+      periodSpentCents: (period as Record<string, number> | undefined)?.[PERIOD_SPENT_FIELD] ?? 0,
       daySpentCents: period?.days?.[day] ?? 0,
     };
   } catch (err) {
@@ -124,26 +129,34 @@ export type BudgetCheck =
  *  27); and the global kill switch — a config/killSwitch doc
  *  {pausedUntil: ISO} set from the Firebase console pauses everything
  *  without a deploy (item 29; the $ formula needs revenue data AR owns). */
+let killCache: { checkedAt: number; pausedUntil: number } | null = null;
 export async function checkBudget(
   budgetKey: string,
   plan: BudgetPlan,
   estCents: number
 ): Promise<BudgetCheck> {
-  try {
-    const db = await getAdminDb();
-    const kill = (await db.collection("config").doc("killSwitch").get()).data() as
-      | { pausedUntil?: string }
-      | undefined;
-    if (kill?.pausedUntil && Date.parse(kill.pausedUntil) > Date.now()) {
-      return {
-        ok: false,
-        kind: "kill_switch",
-        resetAt: kill.pausedUntil,
-        message: "Study generation is briefly paused for maintenance. Please try again soon.",
-      };
+  // Kill-switch state cached 30 s per warm instance: one Firestore read per
+  // half-minute instead of one per model call. A manual pause may lag 30 s.
+  const now = Date.now();
+  if (!killCache || now - killCache.checkedAt > 30_000) {
+    try {
+      const db = await getAdminDb();
+      const kill = (await db.collection("config").doc("killSwitch").get()).data() as
+        | { pausedUntil?: string }
+        | undefined;
+      killCache = { checkedAt: now, pausedUntil: kill?.pausedUntil ? Date.parse(kill.pausedUntil) : 0 };
+    } catch {
+      // Kill-switch read failure must not block generation.
+      killCache = { checkedAt: now, pausedUntil: 0 };
     }
-  } catch {
-    // Kill-switch read failure must not block generation.
+  }
+  if (killCache.pausedUntil > now) {
+    return {
+      ok: false,
+      kind: "kill_switch",
+      resetAt: new Date(killCache.pausedUntil).toISOString(),
+      message: "Study generation is briefly paused for maintenance. Please try again soon.",
+    };
   }
   const periodId = periodIdFor(plan);
   const { periodSpentCents = 0, daySpentCents = 0 } = await readSpend(budgetKey, periodId, todayUTC());
@@ -207,7 +220,7 @@ export async function recordSpend(
           updatedAt: new Date().toISOString(),
           plan, // lets the nightly report compute % of budget per key
           [`periods.${periodId}`]: {
-            spentCents: (period.spentCents ?? 0) + cents,
+            [PERIOD_SPENT_FIELD]: (period.spentCents ?? 0) + cents,
             byModel,
             days,
           },
