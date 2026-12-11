@@ -138,6 +138,10 @@ export async function POST(request: NextRequest) {
     // not use up a generation.
     let pageContent: string | null = null;
     if (plainLink && !youtubeUrl) {
+      // Signed-in callers only: the server does not fetch pages for strangers.
+      if (!(await resolveCaller(request.headers.get("authorization") || "", null))) {
+        return NextResponse.json({ error: "Sign in to generate content" }, { status: 401 });
+      }
       const source = await resolveLinkSource(content);
       if (source.kind !== "page") {
         return NextResponse.json(
