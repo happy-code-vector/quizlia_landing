@@ -10,6 +10,7 @@
 import { JSON_FORMAT_CONTRACT } from "@/lib/format-contract";
 import { youtubeVideoId, getTranscript } from "@/lib/transcript";
 import { timingLog } from "@/lib/timing";
+import { sanitizeQuizzes, withCleanQuizzes } from "@/lib/quiz-sanitize";
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_API_URL =
@@ -341,13 +342,14 @@ export async function streamStudyPack(
       )
     )?.flashcards ?? [];
   parts.push({ part: "flashcards", data: flashcards });
-  const quizzes =
+  const quizzes = sanitizeQuizzes(
     parseJsonLoose(
       await textWithFailover(
         `${PROMPTS.quiz.replace("{QUESTIONS}", questions)}\n\nCONTENT:\n${sourceText}\n\n${JSON_FORMAT_CONTRACT}`,
         16384
       )
-    )?.quizzes ?? [];
+    )?.quizzes
+  );
   parts.push({ part: "quizzes", data: quizzes });
   parts.push({ part: "done" });
   return { parts, pack: { note, flashcards, quizzes } };
@@ -484,7 +486,7 @@ export async function generateCore(input: GenerateInput): Promise<GenerateResult
     const parsed = JSON.parse(cleaned);
     return {
       ok: true,
-      data: parsed,
+      data: withCleanQuizzes(parsed),
       usage: {
         inTokens: usage.promptTokenCount ?? 0,
         cachedTokens: 0,

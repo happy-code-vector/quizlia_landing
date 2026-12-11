@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { getAdminDb } from "@/lib/admin-firestore";
 import { STUDY_PACK_PROMPT_VERSION } from "@/lib/generate-core";
 import { extractYouTubeId, normalizeUrlForDedupe } from "@/lib/url-dedupe";
+import { withCleanQuizzes } from "@/lib/quiz-sanitize";
 
 const COLLECTION = "generationCache";
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -75,7 +76,7 @@ export async function getCachedStudyPack(
   videoId: string,
   variant: "adult" | "child" = "adult"
 ): Promise<any | null> {
-  return readServerCache(studyPackKey(videoId, variant));
+  return withCleanQuizzes(await readServerCache<any>(studyPackKey(videoId, variant)));
 }
 
 export async function putCachedStudyPack(
@@ -96,12 +97,14 @@ export function studyPackLinkKey(link: string): string | null {
   const norm = normalizeUrlForDedupe(link);
   if (!norm) return null;
   const hash = createHash("sha256").update(norm).digest("hex").slice(0, 32);
-  return `packurl:${hash}:v${STUDY_PACK_PROMPT_VERSION}`;
+  // "page": packs cached before the server read web pages were written from
+  // the address alone, so this key leaves them behind.
+  return `packurl:${hash}:page:v${STUDY_PACK_PROMPT_VERSION}`;
 }
 
 export async function getCachedStudyPackForLink(link: string): Promise<any | null> {
   const key = studyPackLinkKey(link);
-  return key ? readServerCache(key) : null;
+  return key ? withCleanQuizzes(await readServerCache<any>(key)) : null;
 }
 
 export async function putCachedStudyPackForLink(link: string, data: any): Promise<void> {
