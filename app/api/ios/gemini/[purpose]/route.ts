@@ -14,6 +14,8 @@ import { generateCore, streamStudyPack, bandForSource } from "@/lib/generate-cor
 import { chatCore, tutorCore } from "@/lib/chat-core";
 import { FREE_TEXT_FORMAT_CONTRACT, JSON_FORMAT_CONTRACT } from "@/lib/format-contract";
 import { youtubeVideoId, getVideoDurationSeconds, getTranscript } from "@/lib/transcript";
+import { extractYouTubeId } from "@/lib/url-dedupe";
+import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
 import { getCachedStudyPack, getCachedStudyPackForLink, putCachedStudyPack, putCachedStudyPackForLink } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
@@ -126,6 +128,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   // generation metering (final-review Important #1).
   const isNewShape = purpose === "generation" && Boolean(body.type && body.content && !body.contents);
 
+  // A YouTube address sent through the web-link field takes the video path,
+  // so it is built from the transcript like any other video.
+  const plainLink =
+    isNewShape && !body.fileData && body.mimeType !== "video/youtube" && typeof body.content === "string"
+      ? linkFromContent(body.content)
+      : null;
+  if (plainLink && extractYouTubeId(plainLink)) {
+    body.mimeType = "video/youtube";
+    body.content = plainLink;
+  }
+
   // Worst-case input estimate for the pre-call budget check (items 22-24):
   // content text, or the transcript once the pre-check below fetched it.
   // Inline files (photo/PDF) scale with size — the old flat 3,000 tokens
@@ -207,6 +220,21 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     }
   }
 
+  // A web link is read BEFORE metering (a page we cannot read must not use
+  // up a generation). body.content keeps the link: it keys the cache.
+  let generationContent = body.content;
+  if (plainLink && body.mimeType !== "video/youtube") {
+    const source = await resolveLinkSource(body.content);
+    if (source.kind !== "page") {
+      return NextResponse.json(
+        { error: { code: 422, message: PAGE_UNREADABLE_MESSAGE } },
+        { status: 422 }
+      );
+    }
+    generationContent = source.content;
+    sourceEstTokens = Math.ceil(source.content.length / 4);
+  }
+
   let refundMeteredDevice: (() => Promise<void>) | null = null;
   if (device) {
     const plan = devicePlan(device.entitlement);
@@ -285,7 +313,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       streamSource =
         body.mimeType === "video/youtube" && sourceEstVideoId
           ? await getTranscript(sourceEstVideoId).then((t) => t?.text.slice(0, 120000) ?? "")
-          : String(body.content ?? "");
+          : String(generationContent ?? "");
     } catch (error) {
       // The transcript failed before the stream opened — nothing is
       // delivered, so the metered unit goes back (item 42).
@@ -368,7 +396,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
 
     const result = await generateCore({
       type: body.type,
-      content: body.content,
+      content: generationContent,
       mimeType: body.mimeType,
       fileData: body.fileData,
     });

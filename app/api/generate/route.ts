@@ -5,6 +5,8 @@ import { generateCore } from "@/lib/generate-core";
 import { youtubeVideoId, getTranscript } from "@/lib/transcript";
 import { getCachedStudyPack, getCachedStudyPackForLink, putCachedStudyPackForLink } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
+import { extractYouTubeId } from "@/lib/url-dedupe";
+import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
 import { checkBudget, recordSpend, resolveAccountBudget, estimateCents } from "@/lib/budget";
 
 export const dynamic = 'force-dynamic';
@@ -52,7 +54,16 @@ async function checkQuota(request: NextRequest, setId?: string): Promise<{ error
 export async function POST(request: NextRequest) {
   const requestStartedAt = Date.now();
   try {
-    const { type, content, fileData, mimeType, setId } = await request.json();
+    const body = await request.json();
+    const { type, content, fileData, setId } = body;
+    // A YouTube address sent through the web-link field takes the video
+    // path, so it is built from the transcript like any other video.
+    const plainLink =
+      !fileData && body.mimeType !== "video/youtube" && typeof content === "string"
+        ? linkFromContent(content)
+        : null;
+    const mimeType: string | undefined =
+      plainLink && extractYouTubeId(plainLink) ? "video/youtube" : body.mimeType;
 
     // Cost guard (PRD item 3): reject videos over 60 minutes BEFORE
     // metering — a rejected video must not consume a generation credit.
@@ -123,6 +134,24 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // A web link is read BEFORE the quota gate: a page we cannot read must
+    // not use up a generation.
+    let pageContent: string | null = null;
+    if (plainLink && !youtubeUrl) {
+      // Signed-in callers only: the server does not fetch pages for strangers.
+      if (!(await resolveCaller(request.headers.get("authorization") || "", null))) {
+        return NextResponse.json({ error: "Sign in to generate content" }, { status: 401 });
+      }
+      const source = await resolveLinkSource(content);
+      if (source.kind !== "page") {
+        return NextResponse.json(
+          { success: false, error: "page_unreadable", message: PAGE_UNREADABLE_MESSAGE },
+          { status: 422 }
+        );
+      }
+      pageContent = source.content;
+    }
+
     // Server-side quota gate. The web sends one study_pack request per
     // generation; setId still dedupes metering against client re-fires.
     const quota = await checkQuota(request, setId);
@@ -132,7 +161,7 @@ export async function POST(request: NextRequest) {
     // subscription mirror carries a purchase id (item 28); always record.
     const budget = await resolveAccountBudget(quota.uid!);
     if (budget.plan) {
-      const estInput = Math.ceil((content?.length ?? 0) / 4) + (fileData ? 3000 : 0);
+      const estInput = Math.ceil(((pageContent ?? content)?.length ?? 0) / 4) + (fileData ? 3000 : 0);
       const est = estimateCents(
         "gemini-3.1-flash-lite",
         estInput,
@@ -160,7 +189,7 @@ export async function POST(request: NextRequest) {
     // checks moved into it as well.
     const result = await generateCore({
       type,
-      content: youtubeUrl ?? content,
+      content: youtubeUrl ?? pageContent ?? content,
       mimeType,
       fileData,
     });
