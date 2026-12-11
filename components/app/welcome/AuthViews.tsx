@@ -13,7 +13,7 @@ import { WelcomeFrame } from "./WelcomeFrame";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const SIGNUP_MIN_PASSWORD = 8;
 const TERMS_URL = "https://sites.google.com/view/quizliai-terms/home";
-const PRIVACY_URL = "https://sites.google.com/view/quizliai-privacy/home";
+const PRIVACY_URL = "/privacy";
 
 const emailError = (v: string) =>
   !v.trim() ? "Enter your email address" : !EMAIL_RE.test(v.trim()) ? "Enter an email address like name@example.com" : null;

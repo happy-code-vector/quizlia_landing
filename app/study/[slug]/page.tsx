@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { Quiz } from "@/components/study/Quiz"
 import { VideoEmbed } from "@/components/study/VideoEmbed"
+import { JsonLd } from "@/components/study/JsonLd"
 import { DownloadRail } from "@/components/study/DownloadRail"
 import { studyStoreUrl } from "@/lib/campaign"
 import { getStudyPage, studyPages } from "@/content/study/pages"
@@ -49,6 +50,29 @@ export default async function StudyPageRoute({ params }: Props) {
     <>
       <a href="#main" className="skip-link">Skip to content</a>
       <div aria-hidden="true" className="family-surface family-welcome" />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "BreadcrumbList",
+              itemListElement: [
+                { "@type": "ListItem", position: 1, name: "QuizliAI", item: "https://www.quizliai.com" },
+                { "@type": "ListItem", position: 2, name: "Free study sets", item: "https://www.quizliai.com/study" },
+                { "@type": "ListItem", position: 3, name: page.title, item: `https://www.quizliai.com/study/${page.slug}` },
+              ],
+            },
+            {
+              "@type": "FAQPage",
+              mainEntity: page.flashcards.map((c) => ({
+                "@type": "Question",
+                name: c.q,
+                acceptedAnswer: { "@type": "Answer", text: c.a },
+              })),
+            },
+          ],
+        }}
+      />
       <SiteHeader />
       <main id="main" className="mx-auto w-full max-w-[45rem] px-4 pb-28 pt-8 md:px-6 lg:pb-16 lg:pt-12">
         <p className="text-subheadline font-semibold text-rust-on-tint">{page.subject}</p>
@@ -127,6 +151,11 @@ export default async function StudyPageRoute({ params }: Props) {
         <section aria-labelledby="make-h" className="mt-12 rounded-2xl bg-primary px-6 py-8 text-primary-foreground md:px-10 md:py-10">
           <h2 id="make-h" className="text-title2 font-semibold">Study anything, not just this.</h2>
           <p className="mt-2 max-w-[30rem] text-callout">Paste a YouTube link, PDF or photo. QuizliAI makes the notes, flashcards and quiz for you.</p>
+          <p className="mt-3">
+            <Link href="/tools/youtube-to-notes" prefetch={false} className="inline-flex min-h-11 items-center text-subheadline font-semibold underline underline-offset-4">
+              Turn any YouTube video into a study set
+            </Link>
+          </p>
           <a
             href={studyStoreUrl(page.slug)}
             target="_blank"
