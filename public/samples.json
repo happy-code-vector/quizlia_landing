@@ -1,0 +1,131 @@
+{
+ "version": 1,
+ "samples": [
+  {
+   "kind": "youtube",
+   "title": "The American Revolution",
+   "source": "OverSimplified",
+   "url": "https://www.youtube.com/watch?v=gzALIXcY4pg"
+  },
+  {
+   "kind": "youtube",
+   "title": "Your Immune System",
+   "source": "TED-Ed",
+   "url": "https://www.youtube.com/watch?v=PSRJfaAYkW4"
+  },
+  {
+   "kind": "youtube",
+   "title": "Ancient Olympic Games",
+   "source": "TED-Ed",
+   "url": "https://www.youtube.com/watch?v=VdHHus8IgYA"
+  },
+  {
+   "kind": "youtube",
+   "title": "Black Holes Explained",
+   "source": "Kurzgesagt",
+   "url": "https://www.youtube.com/watch?v=e-P5IFTqB98"
+  },
+  {
+   "kind": "youtube",
+   "title": "Moving Continents",
+   "source": "TED-Ed",
+   "url": "https://www.youtube.com/watch?v=SbIpWHQI-tE"
+  },
+  {
+   "kind": "youtube",
+   "title": "Benefits of Good Sleep",
+   "source": "TED-Ed",
+   "url": "https://www.youtube.com/watch?v=gedoSfZvBgE"
+  },
+  {
+   "kind": "youtube",
+   "title": "History of Number Systems",
+   "source": "TED-Ed",
+   "url": "https://www.youtube.com/watch?v=cZH0YnFpjwU"
+  },
+  {
+   "kind": "youtube",
+   "title": "Compound Interest",
+   "source": "Khan Academy",
+   "url": "https://www.youtube.com/watch?v=Rm6UdfRs3gw"
+  },
+  {
+   "kind": "youtube",
+   "title": "Checks and Balances",
+   "source": "CrashCourse",
+   "url": "https://www.youtube.com/watch?v=0bf3CwYCxXw"
+  },
+  {
+   "kind": "youtube",
+   "title": "How to Use Semicolons",
+   "source": "TED-Ed",
+   "url": "https://www.youtube.com/watch?v=th-zyfvwDdI"
+  },
+  {
+   "kind": "youtube",
+   "title": "How Computer Memory Works",
+   "source": "TED-Ed",
+   "url": "https://www.youtube.com/watch?v=p3q5zWCw8J4"
+  },
+  {
+   "kind": "web",
+   "title": "What DNA Is",
+   "source": "NIH",
+   "url": "https://www.genome.gov/about-genomics/fact-sheets/Deoxyribonucleic-Acid-Fact-Sheet"
+  },
+  {
+   "kind": "web",
+   "title": "The Wright Brothers' First Flight",
+   "source": "National Park Service",
+   "url": "https://www.nps.gov/wrbr/learn/historyculture/thefirstflight.htm"
+  },
+  {
+   "kind": "web",
+   "title": "What Is a Black Hole",
+   "source": "NASA",
+   "url": "https://www.nasa.gov/learning-resources/for-kids-and-students/what-is-a-black-hole-grades-5-8/"
+  },
+  {
+   "kind": "web",
+   "title": "Plate Tectonics",
+   "source": "USGS",
+   "url": "https://pubs.usgs.gov/gip/dynamic/historical.html"
+  },
+  {
+   "kind": "web",
+   "title": "Why Sleep Matters",
+   "source": "NIH",
+   "url": "https://www.nhlbi.nih.gov/health/sleep/why-sleep-important"
+  },
+  {
+   "kind": "web",
+   "title": "What Is Pi",
+   "source": "NASA",
+   "url": "https://www.nasa.gov/learning-resources/for-kids-and-students/what-is-pi/"
+  },
+  {
+   "kind": "web",
+   "title": "Building an Emergency Fund",
+   "source": "CFPB",
+   "url": "https://www.consumerfinance.gov/an-essential-guide-to-building-an-emergency-fund/"
+  },
+  {
+   "kind": "web",
+   "title": "What the Constitution Says",
+   "source": "National Archives",
+   "url": "https://www.archives.gov/founding-docs/constitution/what-does-it-say"
+  },
+  {
+   "kind": "web",
+   "title": "Writing Clearly",
+   "source": "Digital.gov",
+   "url": "https://digital.gov/guides/plain-language/writing"
+  },
+  {
+   "kind": "web",
+   "title": "How Wind Turbines Work",
+   "source": "Energy.gov",
+   "url": "https://www.energy.gov/eere/wind/how-do-wind-turbines-work"
+  }
+ ]
+}
