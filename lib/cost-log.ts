@@ -89,6 +89,22 @@ export function spendPerModel(
   }));
 }
 
+/** Token usage from a raw Gemini REST reply (the old pass-through path
+ *  returns Gemini's own JSON). Undefined when the reply has no usage block.
+ *  outTokens includes thinking tokens, as everywhere else in this file. */
+export function usageFromGeminiResponse(json: unknown): CallUsage | undefined {
+  const u = (json as { usageMetadata?: Record<string, unknown> } | null)?.usageMetadata;
+  if (!u || typeof u !== "object") return undefined;
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const thought = n(u.thoughtsTokenCount);
+  return {
+    inTokens: n(u.promptTokenCount),
+    cachedTokens: n(u.cachedContentTokenCount),
+    outTokens: n(u.candidatesTokenCount) + thought,
+    thoughtTokens: thought,
+  };
+}
+
 export function sinkFromUsage(model: MeteredModel, u: CallUsage | undefined): UsageSink {
   const sink = newUsageSink();
   if (u) addUsage(sink, model, u);

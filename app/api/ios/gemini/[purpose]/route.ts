@@ -20,7 +20,7 @@ import { getCachedStudyPack, getCachedStudyPackForLink, putCachedStudyPack, putC
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS, type BudgetPlan } from "@/lib/budget";
 import { fileDataEstimateTokens } from "@/lib/file-estimate";
-import { newUsageSink, sinkFromUsage, sinkMicroUsd, spendPerModel, recordCostAggregate } from "@/lib/cost-log";
+import { newUsageSink, sinkFromUsage, sinkMicroUsd, spendPerModel, recordCostAggregate, usageFromGeminiResponse } from "@/lib/cost-log";
 
 export const dynamic = "force-dynamic";
 
@@ -553,6 +553,24 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   // caller got nothing — refund the metered device unit (item 42).
   const proxied = await proxyToGemini(purpose, body);
   if (proxied.status >= 400) await refundMeteredDevice?.();
+  // Cost log: the shipped app's chat (serverTutorContract is off) and any
+  // old-shape generation land here. Measured from Gemini's own usage block.
+  // Cost log only: no budget or limit rule changes. Never throws.
+  try {
+    const raw = await proxied.clone().text();
+    const usage = proxied.status < 400 ? usageFromGeminiResponse(JSON.parse(raw)) : undefined;
+    if (proxied.status < 400) {
+      await recordCostAggregate({
+        tier: device?.entitlement || caller ? "paid" : "free",
+        kind: purpose === "chat" ? "chat" : "generation",
+        sink: sinkFromUsage("gemini-3.1-flash-lite", usage),
+        ok: true,
+        estimated: !usage,
+      });
+    }
+  } catch (err) {
+    console.warn("[cost-log] legacy proxy record failed:", err);
+  }
   return proxied;
 }
 

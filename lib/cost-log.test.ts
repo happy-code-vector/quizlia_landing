@@ -8,7 +8,21 @@ import {
   sinkMicroUsd,
   buildCostUpdate,
   costDayId,
+  usageFromGeminiResponse,
 } from "./cost-log";
+
+test("usageFromGeminiResponse reads Gemini usage and counts thinking as output", () => {
+  const u = usageFromGeminiResponse({
+    usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 120, thoughtsTokenCount: 80, cachedContentTokenCount: 300 },
+  });
+  assert.deepEqual(u, { inTokens: 900, cachedTokens: 300, outTokens: 200, thoughtTokens: 80 });
+});
+
+test("usageFromGeminiResponse returns undefined without a usage block", () => {
+  assert.equal(usageFromGeminiResponse({ candidates: [] }), undefined);
+  assert.equal(usageFromGeminiResponse(null), undefined);
+  assert.equal(usageFromGeminiResponse("x"), undefined);
+});
 
 // Prices are dollars per 1M tokens, so tokens x price is exactly micro-dollars.
 test("costMicroUsd is unrounded to cents: a small call keeps its real cost", () => {
