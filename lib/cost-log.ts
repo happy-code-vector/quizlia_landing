@@ -136,7 +136,12 @@ export function buildCostUpdate(rec: CostRecord, inc: (n: number) => unknown): R
 /** Records one request into today's aggregate. Never throws. */
 export async function recordCostAggregate(rec: CostRecord): Promise<void> {
   try {
-    const { FieldValue } = await import("@google-cloud/firestore");
+    // Same lazy import the Admin loader uses. The bundled build can put
+    // FieldValue on `default` instead of the named export (seen 2026-12-14:
+    // "Cannot read properties of undefined (reading 'increment')").
+    const mod = await import("firebase-admin/firestore");
+    const FieldValue = mod.FieldValue ?? (mod as unknown as { default?: typeof mod }).default?.FieldValue;
+    if (!FieldValue) throw new Error("FieldValue not found in firebase-admin/firestore");
     const db = await getAdminDb();
     await db
       .collection("costDaily")
