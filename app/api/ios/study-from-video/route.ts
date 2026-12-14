@@ -13,6 +13,7 @@ import { meterDeviceGeneration } from "@/lib/devices";
 import { getTranscript, youtubeVideoId } from "@/lib/transcript";
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
+import { addUsage, newUsageSink, recordCostAggregate, sinkMicroUsd, type UsageSink } from "@/lib/cost-log";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -112,7 +113,8 @@ function parseResult(raw: string): StudyResult | null {
 }
 
 async function callModel(
-  prompt: string
+  prompt: string,
+  sink?: UsageSink
 ): Promise<{ result: StudyResult | null; usage: { in: number; out: number } }> {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -136,10 +138,10 @@ async function callModel(
     usage?: { input_tokens?: number; output_tokens?: number };
   };
   const text = (data.content || []).filter((c) => c.type === "text").map((c) => c.text || "").join("");
-  return {
-    result: parseResult(text),
-    usage: { in: data.usage?.input_tokens ?? 0, out: data.usage?.output_tokens ?? 0 },
-  };
+  const usage = { in: data.usage?.input_tokens ?? 0, out: data.usage?.output_tokens ?? 0 };
+  // Cost log: every billed call counts, including a malformed first try.
+  addUsage(sink, MODEL, { inTokens: usage.in, cachedTokens: 0, outTokens: usage.out });
+  return { result: parseResult(text), usage };
 }
 
 export async function POST(request: NextRequest) {
@@ -231,13 +233,23 @@ export async function POST(request: NextRequest) {
 
   // One retry on malformed output; the user never sees a made-up note.
   const modelStartedAt = Date.now();
-  const first = await callModel(prompt);
-  const second = first.result ? null : await callModel(prompt);
+  const costSink = newUsageSink();
+  const first = await callModel(prompt, costSink);
+  const second = first.result ? null : await callModel(prompt, costSink);
   const result = first.result ?? second?.result ?? null;
-  const usage = second?.usage ?? first.usage;
   const modelMs = Date.now() - modelStartedAt;
-  if (budget && (usage.in || usage.out)) {
-    await recordSpend(budget.key, budget.plan ?? "family", "claude-haiku-5-5", usage.in, 0, usage.out);
+  // Both tries are billed, so the budget meter counts both.
+  if (budget && (costSink.inTokens || costSink.outTokens)) {
+    await recordSpend(budget.key, budget.plan ?? "family", "claude-haiku-5-5", costSink.inTokens, 0, costSink.outTokens);
+  }
+  if (costSink.calls > 0) {
+    await recordCostAggregate({
+      tier: budget ? "paid" : "free",
+      kind: "generation",
+      sink: costSink,
+      ok: !!result,
+      estimated: false,
+    });
   }
   timingLog("generation", {
     source: "youtube",
@@ -246,6 +258,10 @@ export async function POST(request: NextRequest) {
     transcriptMs,
     modelMs,
     totalMs: Date.now() - startedAt,
+    modelCalls: costSink.calls,
+    promptTokens: costSink.inTokens,
+    outputTokens: costSink.outTokens,
+    costMicroUsd: sinkMicroUsd(costSink),
   });
   if (!result) return error(502, "model_failed", "We couldn't build your notes this time. Please try again.");
 
