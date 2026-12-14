@@ -73,6 +73,7 @@ export function isMostlyNoise(sentences: RankSentence[]): boolean {
 // (lib/pack-cache.ts, the item 9 store) — one scan of a page serves every
 // instance and every student, 7-day TTL, hits unmetered. Never throws.
 import { readServerCache, writeServerCache } from "@/lib/pack-cache";
+import { addUsage, type UsageSink } from "@/lib/cost-log";
 
 export function cacheKey(input: RankInput): string {
   return `exam_lens:${input.pageHash}:${input.profileType}:${input.language ?? "auto"}`;
@@ -127,7 +128,7 @@ type ModelResult =
   | { ok: true; keyPoints: RankKeyPoint[] }
   | { ok: false; reason: "model_failed" | "unparsed" };
 
-async function callModel(prompt: string): Promise<string | null> {
+async function callModel(prompt: string, sink?: UsageSink): Promise<string | null> {
   const res = await fetch(`${GEMINI_API_URL}?key=${GEMINI_API_KEY}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -140,7 +141,18 @@ async function callModel(prompt: string): Promise<string | null> {
     signal: AbortSignal.timeout(6000),
   });
   if (!res.ok) return null;
-  const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  const data = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    usageMetadata?: { promptTokenCount?: number; cachedContentTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
+  };
+  // Real provider usage for the cost log (a scan can make two calls).
+  const u = data.usageMetadata ?? {};
+  addUsage(sink, "gemini-3.1-flash-lite", {
+    inTokens: u.promptTokenCount ?? 0,
+    cachedTokens: u.cachedContentTokenCount ?? 0,
+    outTokens: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0),
+    thoughtTokens: u.thoughtsTokenCount ?? 0,
+  });
   return data.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
 }
 
@@ -187,15 +199,15 @@ export type RankOutcome =
 
 /** Ranks once, retrying with a stricter prompt when the first pass keeps
  *  fewer than 6 points; the floor after the retry is 4 (item 43). */
-export async function rankKeyPoints(input: RankInput): Promise<RankOutcome> {
+export async function rankKeyPoints(input: RankInput, sink?: UsageSink): Promise<RankOutcome> {
   const validIds = new Set(input.sentences.map((s) => s.i));
 
   let keyPoints: RankKeyPoint[] = [];
   try {
-    const first = await callModel(buildPrompt(input, false));
+    const first = await callModel(buildPrompt(input, false), sink);
     keyPoints = first ? parseModelText(first, validIds) : [];
     if (keyPoints.length < MIN_POINTS_FIRST) {
-      const second = await callModel(buildPrompt(input, true));
+      const second = await callModel(buildPrompt(input, true), sink);
       const retried = second ? parseModelText(second, validIds) : [];
       if (retried.length > keyPoints.length) keyPoints = retried;
     }

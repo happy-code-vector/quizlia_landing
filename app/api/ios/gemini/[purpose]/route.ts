@@ -20,6 +20,7 @@ import { getCachedStudyPack, getCachedStudyPackForLink, putCachedStudyPack, putC
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
 import { fileDataEstimateTokens } from "@/lib/file-estimate";
+import { newUsageSink, sinkFromUsage, sinkMicroUsd, recordCostAggregate } from "@/lib/cost-log";
 
 export const dynamic = "force-dynamic";
 
@@ -330,7 +331,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
         ? bandForSource(words, "youtube")
         : bandForSource(words, "text");
     const encoder = new TextEncoder();
-    const generation = streamStudyPack(streamSource, band);
+    // Real usage of the 3 model calls, for the cost log (lib/cost-log). The
+    // budget meter below still records its worst-case guess, unchanged.
+    const costSink = newUsageSink();
+    const generation = streamStudyPack(streamSource, band, costSink);
     return new NextResponse(
       new ReadableStream({
         async start(controller) {
@@ -369,17 +373,38 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
                 65536
               );
             }
+            await recordCostAggregate({
+              tier: budgetKey ? "paid" : "free",
+              kind: "generation",
+              sink: costSink,
+              ok: true,
+              estimated: costSink.calls === 0,
+            });
             timingLog("generation", {
               source: body.mimeType === "video/youtube" ? "youtube" : "text",
               type: "study_pack",
               ok: 1,
               stream: 1,
+              modelCalls: costSink.calls,
+              promptTokens: costSink.inTokens,
+              outputTokens: costSink.outTokens,
+              thoughtTokens: costSink.thoughtTokens,
+              costMicroUsd: sinkMicroUsd(costSink),
               ...(sourceEstVideoId ? { videoId: sourceEstVideoId } : {}),
               totalMs: Date.now() - startedAt,
               parts: parts.length,
             });
           } catch (err) {
             console.error("stream pack error:", err);
+            if (costSink.calls > 0) {
+              await recordCostAggregate({
+                tier: budgetKey ? "paid" : "free",
+                kind: "generation",
+                sink: costSink,
+                ok: false,
+                estimated: false,
+              });
+            }
             void refundMeteredDevice?.();
             try {
               controller.enqueue(encoder.encode(JSON.stringify({ part: "error", message: "Generation failed" }) + "\n"));
@@ -420,6 +445,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
         result.usage.outTokens
       );
     }
+    await recordCostAggregate({
+      tier: budgetKey ? "paid" : "free",
+      kind: "generation",
+      sink: sinkFromUsage("gemini-3.1-flash-lite", result.usage),
+      ok: true,
+      estimated: !result.usage,
+    });
     // Item 9 + dedupe spec §3: cache fresh study packs (validated shape
     // only) for the next caller of the same link — video id or normalized
     // URL. No-ops for non-link text. Never throws.
@@ -472,6 +504,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     if (budget && result.usage) {
       await recordSpend(budget.key, budget.plan ?? "individual", "gemini-3.1-flash-lite", result.usage.inTokens, result.usage.cachedTokens, result.usage.outTokens);
     }
+    await recordCostAggregate({
+      tier: budget ? "paid" : "free",
+      kind: "chat",
+      sink: sinkFromUsage("gemini-3.1-flash-lite", result.usage),
+      ok: true,
+      estimated: !result.usage,
+    });
     return NextResponse.json({ success: true, answer: result.answer });
   }
 
@@ -503,6 +542,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     if (budget && result.usage) {
       await recordSpend(budget.key, budget.plan ?? "individual", "gemini-3.1-flash-lite", result.usage.inTokens, result.usage.cachedTokens, result.usage.outTokens);
     }
+    await recordCostAggregate({
+      tier: budget ? "paid" : "free",
+      kind: "chat",
+      sink: sinkFromUsage("gemini-3.1-flash-lite", result.usage),
+      ok: true,
+      estimated: !result.usage,
+    });
     return NextResponse.json({ success: true, answer: result.answer });
   }
 

@@ -10,6 +10,7 @@
 import { JSON_FORMAT_CONTRACT } from "@/lib/format-contract";
 import { youtubeVideoId, getTranscript } from "@/lib/transcript";
 import { timingLog } from "@/lib/timing";
+import { addUsage, costMicroUsd, type UsageSink } from "@/lib/cost-log";
 import { sanitizeQuizzes, withCleanQuizzes } from "@/lib/quiz-sanitize";
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
@@ -87,7 +88,7 @@ export interface GenerateInput {
 }
 
 export type GenerateResult =
-  | { ok: true; data: any; usage?: { inTokens: number; cachedTokens: number; outTokens: number } }
+  | { ok: true; data: any; usage?: { inTokens: number; cachedTokens: number; outTokens: number; thoughtTokens?: number } }
   | { ok: false; status: number; message: string; code?: string };
 
 // Item 65: source type for the timing lines — youtube (transcript path),
@@ -243,7 +244,7 @@ function cleanJSONString(jsonString: string): string {
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 
 /** One Gemini call for a single-artifact prompt (streamed-pack parts). */
-async function geminiText(prompt: string, maxOutputTokens: number) {
+async function geminiText(prompt: string, maxOutputTokens: number, sink?: UsageSink) {
   const res = await fetch(`${GEMINI_API_URL}?key=${GEMINI_API_KEY}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -253,14 +254,24 @@ async function geminiText(prompt: string, maxOutputTokens: number) {
     }),
   });
   if (!res.ok) throw new Error(`gemini ${res.status}`);
-  const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  const data = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    usageMetadata?: { promptTokenCount?: number; cachedContentTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
+  };
+  const u = data.usageMetadata ?? {};
+  addUsage(sink, "gemini-3.1-flash-lite", {
+    inTokens: u.promptTokenCount ?? 0,
+    cachedTokens: u.cachedContentTokenCount ?? 0,
+    outTokens: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0),
+    thoughtTokens: u.thoughtsTokenCount ?? 0,
+  });
   return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
 }
 
 /** Tier 2 (item 34): Haiku 5.5, text-only sources, 16K output (4000
  *  truncates a banded pack — eval finding 2026-10-30). Same JSON
  *  contract; the caller parses identically. */
-async function haikuText(prompt: string, maxOutputTokens = 16384) {
+async function haikuText(prompt: string, maxOutputTokens = 16384, sink?: UsageSink) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -276,20 +287,31 @@ async function haikuText(prompt: string, maxOutputTokens = 16384) {
     signal: AbortSignal.timeout(45000),
   });
   if (!res.ok) throw new Error(`haiku ${res.status}`);
-  const data = (await res.json()) as { content?: { type: string; text?: string }[] };
+  const data = (await res.json()) as {
+    content?: { type: string; text?: string }[];
+    usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number };
+  };
+  // Anthropic's input_tokens excludes cache reads; add them back so the
+  // sink uses the same "input includes cached" convention as Gemini.
+  const hu = data.usage ?? {};
+  addUsage(sink, "claude-haiku-5-5", {
+    inTokens: (hu.input_tokens ?? 0) + (hu.cache_read_input_tokens ?? 0),
+    cachedTokens: hu.cache_read_input_tokens ?? 0,
+    outTokens: hu.output_tokens ?? 0,
+  });
   return (data.content || []).filter((c) => c.type === "text").map((c) => c.text || "").join("");
 }
 
 /** geminiText with one Haiku retry on a capacity failure (429/5xx/
  *  timeout). Text sources only — Tier 2 carries no inline file data. */
-export async function textWithFailover(prompt: string, maxOutputTokens: number): Promise<string> {
+export async function textWithFailover(prompt: string, maxOutputTokens: number, sink?: UsageSink): Promise<string> {
   try {
-    return await geminiText(prompt, maxOutputTokens);
+    return await geminiText(prompt, maxOutputTokens, sink);
   } catch (err) {
     const msg = String(err);
     if (!/gemini (429|5\d\d)/.test(msg) && !/timeout|fetch failed/i.test(msg)) throw err;
     console.warn(`generateCore: tier-2 failover (${msg.slice(0, 40)})`);
-    return await haikuText(prompt);
+    return await haikuText(prompt, 16384, sink);
   }
 }
 
@@ -318,7 +340,8 @@ export interface StreamedPart {
  *  off for the next caller of the same source. */
 export async function streamStudyPack(
   sourceText: string,
-  band: number
+  band: number,
+  sink?: UsageSink
 ): Promise<{ parts: StreamedPart[]; pack: any }> {
   const cards =
     band >= 0
@@ -331,14 +354,15 @@ export async function streamStudyPack(
   const parts: StreamedPart[] = [];
 
   const note = parseJsonLoose(
-    await textWithFailover(`${PROMPTS.note}\n\nCONTENT:\n${sourceText}\n\n${JSON_FORMAT_CONTRACT}`, 16384)
+    await textWithFailover(`${PROMPTS.note}\n\nCONTENT:\n${sourceText}\n\n${JSON_FORMAT_CONTRACT}`, 16384, sink)
   );
   parts.push({ part: "note", data: note });
   const flashcards =
     parseJsonLoose(
       await textWithFailover(
         `${PROMPTS.flashcard.replace("{CARDS}", cards)}\n\nCONTENT:\n${sourceText}\n\n${JSON_FORMAT_CONTRACT}`,
-        16384
+        16384,
+        sink
       )
     )?.flashcards ?? [];
   parts.push({ part: "flashcards", data: flashcards });
@@ -346,7 +370,8 @@ export async function streamStudyPack(
     parseJsonLoose(
       await textWithFailover(
         `${PROMPTS.quiz.replace("{QUESTIONS}", questions)}\n\nCONTENT:\n${sourceText}\n\n${JSON_FORMAT_CONTRACT}`,
-        16384
+        16384,
+        sink
       )
     )?.quizzes
   );
@@ -474,6 +499,12 @@ export async function generateCore(input: GenerateInput): Promise<GenerateResult
     promptTokens: usage.promptTokenCount ?? 0,
     outputTokens: usage.candidatesTokenCount ?? 0,
     thoughtTokens: usage.thoughtsTokenCount ?? 0,
+    costMicroUsd: costMicroUsd(
+      "gemini-3.1-flash-lite",
+      usage.promptTokenCount ?? 0,
+      usage.cachedContentTokenCount ?? 0,
+      (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)
+    ),
   });
 
   if (!output) {
@@ -491,6 +522,7 @@ export async function generateCore(input: GenerateInput): Promise<GenerateResult
         inTokens: usage.promptTokenCount ?? 0,
         cachedTokens: 0,
         outTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+        thoughtTokens: usage.thoughtsTokenCount ?? 0,
       },
     };
   } catch {
