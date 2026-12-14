@@ -18,9 +18,9 @@ import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
 import { getCachedStudyPack, getCachedStudyPackForLink, putCachedStudyPack, putCachedStudyPackForLink } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
-import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
+import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS, type BudgetPlan } from "@/lib/budget";
 import { fileDataEstimateTokens } from "@/lib/file-estimate";
-import { newUsageSink, sinkFromUsage, sinkMicroUsd, recordCostAggregate } from "@/lib/cost-log";
+import { newUsageSink, sinkFromUsage, sinkMicroUsd, spendPerModel, recordCostAggregate } from "@/lib/cost-log";
 
 export const dynamic = "force-dynamic";
 
@@ -289,11 +289,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       : null;
 
     if (purpose === "generation" && budgetPlan && device?.entitlement) {
-      const est = estimateCents(
-        "gemini-3.1-flash-lite",
-        sourceEstTokens,
-        body.type === "study_pack" || body.fileData || body.mimeType === "video/youtube" ? 65536 : 16384
-      );
+      const est = estimateCents("gemini-3.1-flash-lite", sourceEstTokens, RESERVE_OUTPUT_TOKENS);
       const check = await checkBudget(budgetKey!, budgetPlan, est);
       if (!check.ok) {
         await refundMeteredDevice?.();
@@ -358,20 +354,21 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
               const streamLink = body.content.replace(/^Analyze the following link:\s*/i, "").trim();
               if (streamLink) await putCachedStudyPackForLink(streamLink, pack);
             }
-            // Streamed packs skipped recordSpend entirely: the most expensive
-            // flow (3 model calls) was invisible to the budget meter and the
-            // nightly report. streamStudyPack returns no usage, so record the
-            // same worst-case numbers the pre-call check reserved.
-            // shortcut: over-reports until streamStudyPack exposes real usage
+            // Streamed packs (3 model calls) record their REAL usage, measured
+            // by the sink. The old code recorded a worst-case 65,536 output
+            // tokens (10 cents) per pack; real packs cost ~0.3 cents, so that
+            // guess alone used a whole Individual day and 14 packs a month.
+            // If a pack somehow measured nothing, fall back to that guess so
+            // spend is never under-recorded.
             if (budgetKey && budgetPlan) {
-              await recordSpend(
-                budgetKey,
-                budgetPlan,
-                "gemini-3.1-flash-lite",
-                sourceEstTokens,
-                0,
-                65536
-              );
+              const measured = spendPerModel(costSink);
+              if (measured.length > 0) {
+                for (const m of measured) {
+                  await recordSpend(budgetKey, budgetPlan, m.model, m.inTokens, m.cachedTokens, m.outTokens);
+                }
+              } else {
+                await recordSpend(budgetKey, budgetPlan, "gemini-3.1-flash-lite", sourceEstTokens, 0, 65536);
+              }
             }
             await recordCostAggregate({
               tier: budgetKey ? "paid" : "free",

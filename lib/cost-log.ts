@@ -30,6 +30,7 @@ export interface UsageSink {
   outTokens: number; // includes thoughtTokens
   thoughtTokens: number;
   microUsdByModel: Partial<Record<MeteredModel, number>>;
+  tokensByModel: Partial<Record<MeteredModel, { inTokens: number; cachedTokens: number; outTokens: number }>>;
 }
 
 export interface CallUsage {
@@ -55,7 +56,7 @@ export function costMicroUsd(
 }
 
 export function newUsageSink(): UsageSink {
-  return { calls: 0, inTokens: 0, cachedTokens: 0, outTokens: 0, thoughtTokens: 0, microUsdByModel: {} };
+  return { calls: 0, inTokens: 0, cachedTokens: 0, outTokens: 0, thoughtTokens: 0, microUsdByModel: {}, tokensByModel: {} };
 }
 
 /** Adds one model call to a sink. A no-op when no sink is given, so call
@@ -69,6 +70,23 @@ export function addUsage(sink: UsageSink | undefined, model: MeteredModel, u: Ca
   sink.thoughtTokens += u.thoughtTokens ?? 0;
   sink.microUsdByModel[model] =
     (sink.microUsdByModel[model] ?? 0) + costMicroUsd(model, u.inTokens, u.cachedTokens, u.outTokens);
+  const t = sink.tokensByModel[model] ?? { inTokens: 0, cachedTokens: 0, outTokens: 0 };
+  sink.tokensByModel[model] = {
+    inTokens: t.inTokens + u.inTokens,
+    cachedTokens: t.cachedTokens + u.cachedTokens,
+    outTokens: t.outTokens + u.outTokens,
+  };
+}
+
+/** Token totals per model, ready for the budget meter (recordSpend takes one
+ *  model at a time). Empty when no call was measured. */
+export function spendPerModel(
+  sink: UsageSink
+): { model: MeteredModel; inTokens: number; cachedTokens: number; outTokens: number }[] {
+  return (Object.keys(sink.tokensByModel) as MeteredModel[]).map((model) => ({
+    model,
+    ...sink.tokensByModel[model]!,
+  }));
 }
 
 export function sinkFromUsage(model: MeteredModel, u: CallUsage | undefined): UsageSink {
