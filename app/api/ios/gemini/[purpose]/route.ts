@@ -553,12 +553,25 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   // caller got nothing — refund the metered device unit (item 42).
   const proxied = await proxyToGemini(purpose, body);
   if (proxied.status >= 400) await refundMeteredDevice?.();
-  // Cost log: the shipped app's chat (serverTutorContract is off) and any
-  // old-shape generation land here. Measured from Gemini's own usage block.
-  // Cost log only: no budget or limit rule changes. Never throws.
+  // The shipped app's chat (serverTutorContract is off) and any old-shape
+  // generation land here. Measured from Gemini's own usage block. Two
+  // records, same as the tutor and generation branches: the cost log, and
+  // the budget meter for paid callers so this spend counts toward the
+  // monthly cap. This only RECORDS spend; it adds no new block, so no paying
+  // user is refused on this path. Never throws.
   try {
     const raw = await proxied.clone().text();
     const usage = proxied.status < 400 ? usageFromGeminiResponse(JSON.parse(raw)) : undefined;
+    if (usage) {
+      const budget = device?.entitlement
+        ? { key: budgetKeyFor(device.entitlement), plan: (device.entitlement.productField === "weekly" ? "weekly" : device.entitlement.plan) as BudgetPlan }
+        : caller
+          ? await resolveAccountBudget(caller.uid)
+          : null;
+      if (budget) {
+        await recordSpend(budget.key, budget.plan ?? "individual", "gemini-3.1-flash-lite", usage.inTokens, usage.cachedTokens, usage.outTokens);
+      }
+    }
     if (proxied.status < 400) {
       await recordCostAggregate({
         tier: device?.entitlement || caller ? "paid" : "free",
