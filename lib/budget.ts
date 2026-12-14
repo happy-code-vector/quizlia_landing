@@ -30,6 +30,15 @@ export const BUDGETS = {
 } as const;
 export type BudgetPlan = keyof typeof BUDGETS;
 
+/** Output tokens the pre-call check reserves for one generation. This is a
+ *  gate, not a charge: real usage is recorded after the call.
+ *  It was 65,536 (the model's hard cap) = 10 cents, which equals the whole
+ *  Individual daily allowance (10 cents), so a paying user got one pack a
+ *  day and long sources were blocked outright. Real packs cost ~0.3 cents.
+ *  16,384 is one call's cap in streamStudyPack and the cap for single
+ *  artifacts. The monthly cap still bounds total spend. */
+export const RESERVE_OUTPUT_TOKENS = 16384;
+
 export function costCents(
   model: MeteredModel,
   inTokens: number,

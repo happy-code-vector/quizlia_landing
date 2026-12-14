@@ -12,13 +12,14 @@
 
 import { FREE_TEXT_FORMAT_CONTRACT } from "@/lib/format-contract";
 import { timingLog } from "@/lib/timing";
+import { costMicroUsd } from "@/lib/cost-log";
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_API_URL =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent";
 
 export type ChatResult =
-  | { ok: true; answer: string; usage?: { inTokens: number; cachedTokens: number; outTokens: number } }
+  | { ok: true; answer: string; usage?: { inTokens: number; cachedTokens: number; outTokens: number; thoughtTokens?: number } }
   | { ok: false; status: number; message: string };
 
 export async function chatCore(question: string, context: string): Promise<ChatResult> {
@@ -72,6 +73,7 @@ ${FREE_TEXT_FORMAT_CONTRACT}`;
       inTokens: u.promptTokenCount ?? 0,
       cachedTokens: 0,
       outTokens: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0),
+      thoughtTokens: u.thoughtsTokenCount ?? 0,
     },
   };
 }
@@ -177,6 +179,12 @@ export async function tutorCore(input: TutorInput): Promise<ChatResult> {
     promptTokens: usage.promptTokenCount ?? 0,
     outputTokens: usage.candidatesTokenCount ?? 0,
     thoughtTokens: usage.thoughtsTokenCount ?? 0,
+    costMicroUsd: costMicroUsd(
+      "gemini-3.1-flash-lite",
+      usage.promptTokenCount ?? 0,
+      usage.cachedContentTokenCount ?? 0,
+      (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)
+    ),
   });
   return {
     ok: true,
@@ -185,6 +193,7 @@ export async function tutorCore(input: TutorInput): Promise<ChatResult> {
       inTokens: usage.promptTokenCount ?? 0,
       cachedTokens: 0,
       outTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+      thoughtTokens: usage.thoughtsTokenCount ?? 0,
     },
   };
 }

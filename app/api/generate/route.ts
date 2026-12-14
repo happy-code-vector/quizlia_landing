@@ -7,7 +7,7 @@ import { getCachedStudyPack, getCachedStudyPackForLink, putCachedStudyPackForLin
 import { timingLog } from "@/lib/timing";
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
-import { checkBudget, recordSpend, resolveAccountBudget, estimateCents } from "@/lib/budget";
+import { checkBudget, recordSpend, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS } from "@/lib/budget";
 
 export const dynamic = 'force-dynamic';
 
@@ -162,11 +162,7 @@ export async function POST(request: NextRequest) {
     const budget = await resolveAccountBudget(quota.uid!);
     if (budget.plan) {
       const estInput = Math.ceil(((pageContent ?? content)?.length ?? 0) / 4) + (fileData ? 3000 : 0);
-      const est = estimateCents(
-        "gemini-3.1-flash-lite",
-        estInput,
-        type === "study_pack" || fileData || mimeType === "video/youtube" ? 65536 : 16384
-      );
+      const est = estimateCents("gemini-3.1-flash-lite", estInput, RESERVE_OUTPUT_TOKENS);
       const check = await checkBudget(budget.key, budget.plan, est);
       if (!check.ok) {
         return NextResponse.json(

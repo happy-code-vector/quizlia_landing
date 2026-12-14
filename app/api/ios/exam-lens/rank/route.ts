@@ -91,6 +91,7 @@ async function accountPlan(uid: string): Promise<{ plan: PlanKind; admin: boolea
 
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
+import { newUsageSink, sinkMicroUsd, recordCostAggregate } from "@/lib/cost-log";
 
 export async function POST(request: NextRequest) {
   const requestStartedAt = Date.now();
@@ -222,7 +223,19 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const outcome = await rankKeyPoints(input);
+  // Real usage for the cost log. A scan can make two model calls, and a
+  // failed scan still spent tokens, so the sink is recorded either way.
+  const costSink = newUsageSink();
+  const outcome = await rankKeyPoints(input, costSink);
+  if (!admin && costSink.calls > 0) {
+    await recordCostAggregate({
+      tier: budget?.plan ? "paid" : "free",
+      kind: "rank",
+      sink: costSink,
+      ok: outcome.ok,
+      estimated: false,
+    });
+  }
   if (!outcome.ok) {
     // Errors are never metered (item 42): give the scan back.
     if (!admin) await refundDeviceScan(deviceId);
@@ -250,6 +263,11 @@ export async function POST(request: NextRequest) {
   timingLog("rank", {
     ok: 1,
     cache: 0,
+    modelCalls: costSink.calls,
+    promptTokens: costSink.inTokens,
+    outputTokens: costSink.outTokens,
+    thoughtTokens: costSink.thoughtTokens,
+    costMicroUsd: sinkMicroUsd(costSink),
     points: outcome.keyPoints.length,
     totalMs: Date.now() - requestStartedAt,
   });
