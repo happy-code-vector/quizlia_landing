@@ -11,7 +11,7 @@ import {
 } from "@/lib/caller";
 import { meterDeviceGeneration, meterDeviceChat, refundDeviceGeneration, refundDeviceChat } from "@/lib/devices";
 import { generateCore, streamStudyPack, bandForSource } from "@/lib/generate-core";
-import { chatCore, tutorCore } from "@/lib/chat-core";
+import { chatCore, tutorCore, CHILD_CHAT_SYSTEM_INSTRUCTION } from "@/lib/chat-core";
 import { FREE_TEXT_FORMAT_CONTRACT, JSON_FORMAT_CONTRACT } from "@/lib/format-contract";
 import { youtubeVideoId, getVideoDurationSeconds, getTranscript } from "@/lib/transcript";
 import { extractYouTubeId } from "@/lib/url-dedupe";
@@ -488,7 +488,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       source_text: source,
       source_kind: typeof body.source_kind === "string" ? body.source_kind : undefined,
       history: Array.isArray(body.history) ? body.history : undefined,
-      profile_type: body.profile_type === "child" ? "child" : "adult",
+      profile_type: body.profile_type === "child" || body.isChild === true ? "child" : "adult",
       note_id: typeof body.note_id === "string" ? body.note_id : undefined,
     });
     if (!result.ok) {
@@ -528,7 +528,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
         );
       }
     }
-    const result = await chatCore(body.question, body.context);
+    const profile = body.profile_type === "child" || body.isChild === true ? "child" : "adult";
+    const result = await chatCore(body.question, body.context, profile);
     if (!result.ok) {
       await refundMeteredDevice?.();
       return NextResponse.json(
@@ -620,10 +621,16 @@ async function proxyToGemini(purpose: string, body: any): Promise<Response> {
         })
     );
 
+    const isChildChat =
+      purpose === "chat" && (body.profile_type === "child" || body.isChild === true);
+
     const upstream = await fetch(`${GEMINI_URL}?key=${GEMINI_API_KEY}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        ...(isChildChat
+          ? { systemInstruction: { parts: [{ text: CHILD_CHAT_SYSTEM_INSTRUCTION }] } }
+          : {}),
         contents,
         generationConfig: isVideoRequest
           ? {

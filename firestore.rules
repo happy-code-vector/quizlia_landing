@@ -2,7 +2,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Server-anchored local date (YYYY-MM-DD) — quota docs must always
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Server-anchored UTC date (YYYY-MM-DD) — quota docs must always
     // carry exactly this, so clients can't jump the date forward.
     function quizliaToday() {
       let m = request.time.month();
@@ -12,13 +24,132 @@ service cloud.firestore {
         + (d < 10 ? "0" + string(d) : string(d));
     }
 
-
     // Super admins: users/{uid}.admin == true, set directly in the
     // Firebase console (Admin SDK bypasses rules). A get() on a missing
     // doc fails closed — the write is denied.
     function isAdmin() {
-      return request.auth != null
+      return isAuthenticated()
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('admin', false) == true;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Initial user doc creation (web, iOS, Android): forbid clients from
+    // self-granting admin, paid subscriptions, free-plan grants, or promo
+    // fields. Normal signup writes (e.g. subscriptions: {}, promo*: null,
+    // or omitted entitlement fields) pass cleanly.
+    function isValidUserCreate(data) {
+      return data.get('admin', false) == false
+        && (!('subscriptions' in data)
+            || data.subscriptions == null
+            || (data.subscriptions is map && data.subscriptions.size() == 0))
+        && (data.get('freePlanActive', false) == false
+            || data.get('freePlanActive', false) == null)
+        && data.get('freePlanExpiresAt', null) == null
+        && data.get('promoApplied', null) == null
+        && data.get('promoAppliedAt', null) == null
+        && data.get('promoExpiresAt', null) == null;
+    }
+
+    // User doc updates: preserve server-written admin flag and entitlements.
+    // On update, the post-write value of `admin` (absent = keeps the current
+    // value via merge) must equal the pre-write value; a full replace that
+    // drops it is DENIED (no silent de-admining). For server-written
+    // entitlement fields, unchanged merges pass while any client-side change
+    // is denied (dropping a field is self-harm only; webhooks re-write it).
+    function isValidUserUpdate(oldData, newData) {
+      return newData.get('admin', false) == oldData.get('admin', false)
+        && newData.get('subscriptions', oldData.get('subscriptions', null))
+           == oldData.get('subscriptions', null)
+        && newData.get('freePlanActive', oldData.get('freePlanActive', null))
+           == oldData.get('freePlanActive', null)
+        && newData.get('freePlanExpiresAt', oldData.get('freePlanExpiresAt', null))
+           == oldData.get('freePlanExpiresAt', null)
+        && newData.get('promoApplied', oldData.get('promoApplied', null))
+           == oldData.get('promoApplied', null)
+        && newData.get('promoAppliedAt', oldData.get('promoAppliedAt', null))
+           == oldData.get('promoAppliedAt', null)
+        && newData.get('promoExpiresAt', oldData.get('promoExpiresAt', null))
+           == oldData.get('promoExpiresAt', null);
+    }
+
+    // Quiz attempt schema validation (iOS, web, and Android).
+    function isValidQuizAttempt(data) {
+      return data.total is int
+        && data.total >= 1
+        && data.total <= 100
+        && data.correct is int
+        && data.correct >= 0
+        && data.correct <= data.total
+        && data.clientOrigin in ['ios', 'web', 'android'];
+    }
+
+    // Generation quota creation: anchored to server UTC date; all counters
+    // must be ints in [0, 1] (absent chatUsed/chatTotal default to 0).
+    function isValidQuotaCreate(data) {
+      let chatUsed = data.get('chatUsed', 0);
+      let chatTotal = data.get('chatTotal', 0);
+      return data.date == quizliaToday()
+        && data.used is int
+        && data.used >= 0
+        && data.used <= 1
+        && chatUsed is int
+        && chatUsed >= 0
+        && chatUsed <= 1
+        && chatTotal is int
+        && chatTotal >= 0
+        && chatTotal <= 1
+        && data.get('freeUsed', false) is bool
+        && (!('recentSets' in data)
+            || (data.recentSets is list && data.recentSets.size() <= 20));
+    }
+
+    // Generation quota updates: enforce int types and lifetime invariants
+    // (monotonic freeUsed and chatTotal) across BOTH same-day AND rollover
+    // branches. On rollover, meterGeneration patches only date/used without
+    // resetting chatUsed in updateMask, so chatUsed may either reset into
+    // [0, 1] (meterChat) or remain unchanged at its prior non-negative value.
+    function isValidQuotaUpdate(oldData, newData) {
+      let today = quizliaToday();
+      let oldDate = oldData.get('date', '');
+      let oldUsed = oldData.get('used', 0);
+      let oldChatUsed = oldData.get('chatUsed', 0);
+      let newChatUsed = newData.get('chatUsed', 0);
+      let oldChatTotal = oldData.get('chatTotal', 0);
+      let newChatTotal = newData.get('chatTotal', 0);
+
+      return newData.date == today
+        && newData.used is int
+        && newChatUsed is int
+        && newChatTotal is int
+        && newData.get('freeUsed', false) is bool
+        && (!('recentSets' in newData)
+            || (newData.recentSets is list && newData.recentSets.size() <= 20))
+        // Lifetime invariants across both same-day and rollover:
+        && (!oldData.get('freeUsed', false)
+            || newData.get('freeUsed', false) == true)
+        && newChatTotal >= oldChatTotal
+        && newChatTotal <= oldChatTotal + 1
+        && (
+          // Same day: at most +1 on each daily counter, never a reset.
+          (
+            oldDate == today
+            && newData.used >= oldUsed
+            && newData.used <= oldUsed + 1
+            && newChatUsed >= oldChatUsed
+            && newChatUsed <= oldChatUsed + 1
+          )
+          // Genuine rollover: doc is from an earlier server-anchored day.
+          || (
+            oldDate < today
+            && newData.used >= 0
+            && newData.used <= 1
+            && newChatUsed >= 0
+            && (newChatUsed <= 1 || newChatUsed == oldChatUsed)
+          )
+        );
     }
 
 
@@ -36,7 +167,7 @@ service cloud.firestore {
       allow update: if isAdmin()
                     && resource.data.ownerUid == request.auth.uid
                     && request.resource.data.ownerUid == request.auth.uid;
-      allow delete: if request.auth != null
+      allow delete: if isAuthenticated()
                     && resource.data.ownerUid == request.auth.uid;
     }
 
@@ -60,71 +191,48 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Promo redemption brute-force rate-limit state (app/api/promo/route.ts).
+    // Written/read strictly via Admin SDK; clients never touch it.
+    match /promoAttempts/{uid} {
+      allow read, write: if false;
+    }
+
     // User data is UID-keyed and readable/writable only by its owner
-    // (web + iOS share this schema). The migration script (Admin SDK)
-    // moves the old email-keyed docs into these paths.
+    // (web + iOS + Android share this schema). The migration script (Admin
+    // SDK) moves the old email-keyed docs into these paths.
     match /users/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
+      allow read: if isOwner(userId);
 
-      // Owner-writable EXCEPT the admin flag. On update, the post-write
-      // value of `admin` (absent = keeps the current value via merge) must
-      // equal the pre-write value; a full replace that drops it is DENIED
-      // (no silent de-admining). On create there is no pre-state, so the
-      // requirement is simply that `admin` is absent/false — nobody signs
-      // themselves up as admin. (Split create/update: reading
-      // resource.data on a not-yet-existing doc errors in the engine and
-      // denied every first-time user-doc create — seen live 2026-10-20.)
-      // The console / Admin SDK bypass rules to set it.
-      //
-      // Entitlements are server-written ONLY (Stripe webhook, the promo
-      // route, /api/ios/ entitlements — all Admin SDK, which bypasses
-      // rules). A client write must not change the subscription map,
-      // free-plan grant, or promo fields: requiring the post-write value
-      // to equal the pre-write value lets unchanged merges pass while any
-      // change — e.g. subscriptions.family_yearly.active=true typed in
-      // devtools — is denied. Dropping a field is permitted (self-harm
-      // only; the webhook re-writes it on the next lifecycle event).
-      allow create: if request.auth != null && request.auth.uid == userId
-                    && request.resource.data.get('admin', false) == false;
-      allow update: if request.auth != null && request.auth.uid == userId
-                    && request.resource.data.get('admin', false)
-                       == resource.data.get('admin', false)
-                    && request.resource.data.get('subscriptions', resource.data.get('subscriptions', null))
-                       == resource.data.get('subscriptions', null)
-                    && request.resource.data.get('freePlanActive', resource.data.get('freePlanActive', null))
-                       == resource.data.get('freePlanActive', null)
-                    && request.resource.data.get('freePlanExpiresAt', resource.data.get('freePlanExpiresAt', null))
-                       == resource.data.get('freePlanExpiresAt', null)
-                    && request.resource.data.get('promoApplied', resource.data.get('promoApplied', null))
-                       == resource.data.get('promoApplied', null);
-
-      allow delete: if request.auth != null && request.auth.uid == userId;
+      // Owner-writable EXCEPT the admin flag and server-written entitlements
+      // (Stripe webhook, /api/promo, /api/ios/ entitlements — all Admin SDK,
+      // which bypasses rules). Split create/update: reading resource.data on
+      // a not-yet-existing doc errors in the engine and denied every
+      // first-time user-doc create — seen live 2026-10-20.
+      allow create: if isOwner(userId)
+                    && isValidUserCreate(request.resource.data);
+      allow update: if isOwner(userId)
+                    && isValidUserUpdate(resource.data, request.resource.data);
+      allow delete: if isOwner(userId);
 
       match /profiles/{profileId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
 
         match /notes/{noteId} {
-          allow read, write: if request.auth != null && request.auth.uid == userId;
+          allow read, write: if isOwner(userId);
         }
 
         // Folder definitions (web organization; the app carries folderName
         // inside its synced note docs).
         match /folders/{folderId} {
-          allow read, write: if request.auth != null && request.auth.uid == userId;
+          allow read, write: if isOwner(userId);
         }
 
-        // Quiz attempts, one per quiz run (iOS and web). Schema:
+        // Quiz attempts, one per quiz run (iOS, web, and Android). Schema:
         // docs/superpowers/specs/2026-11-06-quiz-attempts-design.md
         match /quizAttempts/{attemptId} {
-          allow read, delete: if request.auth != null && request.auth.uid == userId;
-          allow create, update: if request.auth != null && request.auth.uid == userId
-                        && request.resource.data.total is int
-                        && request.resource.data.total >= 1
-                        && request.resource.data.total <= 100
-                        && request.resource.data.correct is int
-                        && request.resource.data.correct >= 0
-                        && request.resource.data.correct <= request.resource.data.total
-                        && request.resource.data.clientOrigin in ['ios', 'web'];
+          allow read, delete: if isOwner(userId);
+          allow create, update: if isOwner(userId)
+                        && isValidQuizAttempt(request.resource.data);
         }
       }
     }
@@ -132,46 +240,22 @@ service cloud.firestore {
     // Generation quota — tamper-proof by rules, no service account:
     // counters may only rise by at most 1 per write (or restart on a true
     // rollover, anchored to SERVER time so nobody can jump the date),
-    // chatUsed likewise, freeUsed may only flip on, deletes never.
+    // chatUsed likewise, chatTotal and freeUsed are strictly monotonic
+    // across rollovers, deletes never.
     match /generationQuota/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-
-      allow create: if request.auth != null && request.auth.uid == uid
-                    && request.resource.data.date == quizliaToday()
-                    && request.resource.data.used is int
-                    && request.resource.data.used >= 0
-                    && request.resource.data.used <= 1;
-
-      allow update: if request.auth != null && request.auth.uid == uid
-                    && request.resource.data.date == quizliaToday()
-                    && (
-                      // Same day: at most +1 on each counter, never a reset.
-                      (
-                        resource.data.get('date', '') == quizliaToday()
-                        && request.resource.data.used >= resource.data.get('used', 0)
-                        && request.resource.data.used <= resource.data.get('used', 0) + 1
-                        && request.resource.data.get('chatUsed', 0) >= resource.data.get('chatUsed', 0)
-                        && request.resource.data.get('chatUsed', 0) <= resource.data.get('chatUsed', 0) + 1
-                        && (!resource.data.get('freeUsed', false)
-                            || request.resource.data.get('freeUsed', false) == true)
-                      )
-                      // Genuine rollover: doc is from an earlier day.
-                      || (
-                        resource.data.get('date', '') < quizliaToday()
-                        && request.resource.data.used is int
-                        && request.resource.data.used >= 0
-                        && request.resource.data.used <= 1
-                      )
-                    );
-
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+                    && isValidQuotaCreate(request.resource.data);
+      allow update: if isOwner(uid)
+                    && isValidQuotaUpdate(resource.data, request.resource.data);
       allow delete: if false;
     }
 
-    // Promo codes: readable by signed-in clients (redemption checks),
-    // written only via the Admin SDK (generation + import).
+    // Promo codes: server-only via Admin SDK (generation, import, and
+    // redemption in app/api/promo/route.ts). Clients never read or write
+    // directly, preventing enumeration of active codes or usersUsed UIDs.
     match /promoCodes/{code} {
-      allow read: if request.auth != null;
-      allow write: if false;
+      allow read, write: if false;
     }
   }
 }

@@ -113,27 +113,40 @@ export async function POST(request: NextRequest) {
       trialDays = 0;
     }
 
-    // Get the origin for redirect URLs
-    const origin = request.headers.get("origin") || "http://localhost:3000";
+    // Allowlist redirect origins to prevent open-redirect phishing via spoofed Origin headers.
+    const allowedOrigins = new Set([
+      "https://www.quizliai.com",
+      "https://quizliai.com",
+      ...(process.env.NODE_ENV !== "production" ? ["http://localhost:3000"] : []),
+    ]);
+    const rawOrigin = request.headers.get("origin") || "";
+    const origin = allowedOrigins.has(rawOrigin) ? rawOrigin : "https://www.quizliai.com";
+
+    // 30-second idempotency window prevents duplicate checkout sessions on slow-network double-taps.
+    const idempotencyBucket = Math.floor(Date.now() / 30_000);
+    const idempotencyKey = `checkout_${caller.uid}_${planId}_${idempotencyBucket}`;
 
     // Create Stripe checkout session
-    const session = await stripe.checkout.sessions.create({
-      mode: "subscription",
-      line_items: [
-        {
-          price: priceId,
-          quantity: 1,
+    const session = await stripe.checkout.sessions.create(
+      {
+        mode: "subscription",
+        line_items: [
+          {
+            price: priceId,
+            quantity: 1,
+          },
+        ],
+        subscription_data: trialDays ? { trial_period_days: trialDays } : undefined,
+        success_url: `${origin}/note/subscription/success?session_id={CHECKOUT_SESSION_ID}&profile_id=${profileId}`,
+        cancel_url: `${origin}/note?canceled=true`,
+        metadata: {
+          uid: caller.uid,
+          profileId: String(profileId),
+          planId,
         },
-      ],
-      subscription_data: trialDays ? { trial_period_days: trialDays } : undefined,
-      success_url: `${origin}/note/subscription/success?session_id={CHECKOUT_SESSION_ID}&profile_id=${profileId}`,
-      cancel_url: `${origin}/note?canceled=true`,
-      metadata: {
-        uid: caller.uid,
-        profileId: String(profileId),
-        planId,
       },
-    });
+      { idempotencyKey }
+    );
 
     return NextResponse.json({ url: session.url });
   } catch (error: any) {

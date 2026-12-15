@@ -55,7 +55,11 @@ export async function POST(request: NextRequest) {
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
   if (!stripeSecretKey || !webhookSecret) {
-    console.log("Stripe not configured, skipping webhook");
+    if (process.env.NODE_ENV === "production") {
+      console.error("Stripe webhook secret missing in production — refusing to ACK");
+      return NextResponse.json({ error: "Webhook misconfigured" }, { status: 500 });
+    }
+    console.log("Stripe not configured (dev), skipping webhook");
     return NextResponse.json({ received: true });
   }
 

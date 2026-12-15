@@ -2,10 +2,23 @@
 const aliases = require('./content/study/aliases.js');
 
 const nextConfig = {
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+    ];
+  },
   // Short spoken addresses for the video call to action: quizliai.com/<alias> -> /study/<slug>.
   async redirects() {
     const retired = [{ source: '/study/types-of-plate-boundaries', destination: '/study/plate-tectonics', permanent: true }];
-    return [...Object.entries(aliases).map(([alias, slug]) => ({ source: `/${alias}`, destination: `/study/${slug}`, permanent: false })), ...retired];
+    return [...Object.entries(aliases).map(([alias, slug]) => ({ source: `/${alias}`, destination: `/study/${slug}?v=${alias}`, permanent: false })), ...retired];
   },
   // firebase-admin is bundled INLINE (no serverExternalPackages): Netlify's
   // function runtime failed to resolve both Turbopack externals (hashed

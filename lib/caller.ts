@@ -4,8 +4,17 @@
 // StoreKit JWS receipt in X-Storekit-Jws.
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCaller, type VerifiedToken } from "@/lib/token-verify";
-import { isValidDeviceId, readDevice, type DeviceEntitlement } from "@/lib/devices";
+import {
+  isValidDeviceId,
+  readDevice,
+  setDeviceEntitlement,
+  type DeviceEntitlement,
+} from "@/lib/devices";
 import { verifyStoreKitJws } from "@/lib/storekit-verify";
+import {
+  verifyGooglePlaySubscription,
+  playSubscriptionToDeviceEntitlement,
+} from "@/lib/play-verify";
 import { getAdminAppCheck } from "@/lib/admin-firestore";
 import type { PlanKind } from "@/lib/quota";
 
@@ -73,7 +82,7 @@ export async function resolveDeviceCaller(request: NextRequest): Promise<DeviceC
   if (!isValidDeviceId(deviceId)) return null;
   const jws = request.headers.get("x-storekit-jws");
   if (jws) return { kind: "device", deviceId, entitlement: verifyStoreKitJws(jws) };
-  // No receipt attached: consult the cached entitlement (spec §5.4) —
+  // No iOS receipt attached: consult the cached entitlement first (spec §5.4) —
   // valid while min(expiresAt, verifiedAt + 24h) is in the future.
   const doc = await readDevice(deviceId);
   const cached = doc.entitlement;
@@ -83,6 +92,18 @@ export async function resolveDeviceCaller(request: NextRequest): Promise<DeviceC
     Date.now() - Date.parse(cached.verifiedAt) < 24 * 60 * 60 * 1000
   ) {
     return { kind: "device", deviceId, entitlement: cached };
+  }
+  // Signed-out Android fallback: if the cache is missing/expired and the
+  // client attached X-Play-Purchase-Token, verify inline against Google Play
+  // and refresh the 24h device cache so subsequent calls stay fast.
+  const playToken = (request.headers.get("x-play-purchase-token") || "").trim();
+  if (playToken) {
+    const verified = await verifyGooglePlaySubscription(playToken);
+    const entitlement = playSubscriptionToDeviceEntitlement(verified);
+    if (entitlement) {
+      await setDeviceEntitlement(deviceId, entitlement);
+    }
+    return { kind: "device", deviceId, entitlement };
   }
   return { kind: "device", deviceId, entitlement: null };
 }
