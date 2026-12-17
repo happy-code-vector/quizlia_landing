@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { cache } from "react";
-import { getStudyGuide } from "@/lib/studyGuide";
+import { getStudyGuideServer } from "@/lib/firebase-server";
 import { GuideClient } from "./GuideClient";
 
 const SITE_URL = "https://www.quizliai.com";
 
 // generateMetadata and the page body both need the guide — cache() shares
 // one fetch per request instead of two identical Firestore reads.
-const getGuide = cache(getStudyGuide);
+const getGuide = cache(getStudyGuideServer);
 
 type PageProps = { params: Promise<{ slug: string }> };
 

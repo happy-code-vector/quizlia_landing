@@ -1,8 +1,10 @@
 import Image from "next/image"
 import Link from "next/link"
-import { ArrowRight, Check, ChevronDown } from "lucide-react"
+import { ArrowRight, Check, ChevronDown, ChevronRight } from "lucide-react"
 import { APP_STORE_URL } from "@/lib/constants"
 import { HowItWorksStage, type StepId } from "@/components/landing/how-it-works-demos"
+import { VideoCard } from "@/components/study/VideoCard"
+import { studyPages } from "@/content/study/pages"
 
 // Landing sections below the hero. Server components: every word is in the server-rendered HTML.
 // Section headings are sans (one serif line per screen, lock rule 2; the serif line is the hero h1).
@@ -72,6 +74,103 @@ export function HowItWorks() {
           </li>
         ))}
       </ol>
+    </section>
+  )
+}
+
+const GUIDE_SUBJECTS = ["History", "Biology", "English", "Physics", "Chemistry", "Earth science", "Math"]
+const FEATURED_VIDEO_SLUGS = [
+  "how-world-war-2-began-in-europe",
+  "how-the-immune-system-works",
+  "entropy-and-the-second-law-of-thermodynamics",
+]
+const FEATURED_NOTE_SLUGS = [
+  "comma-splice",
+  "french-revolution-causes",
+  "mitosis-vs-meiosis",
+]
+
+export function FreeStudyGuides() {
+  const liveGuides = studyPages.filter((p) => p.status === "live")
+  const bySlug = new Map(liveGuides.map((p) => [p.slug, p]))
+  const featuredVideos = FEATURED_VIDEO_SLUGS.map((s) => bySlug.get(s)).filter((p) => p !== undefined)
+  const featuredNotes = FEATURED_NOTE_SLUGS.map((s) => bySlug.get(s)).filter((p) => p !== undefined)
+  const subjectCounts = GUIDE_SUBJECTS.map((subject) => ({
+    subject,
+    anchor: `subject-${subject.toLowerCase().replace(/\s+/g, "-")}`,
+    count: liveGuides.filter((p) => p.subject === subject).length,
+  })).filter((item) => item.count > 0)
+
+  return (
+    <section id="study-guides" aria-labelledby="guides-h" className={`${section} py-8 lg:py-12`}>
+      <div className="section-rule pt-8 lg:pt-12">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="tabular text-subheadline font-semibold text-rust-on-tint">
+              {liveGuides.length} free study guides
+            </p>
+            <h2 id="guides-h" className={h2}>Try a finished study guide</h2>
+            <p className={lead}>
+              Summary notes, interactive flashcards and a quiz on real school topics — free to open right now.
+            </p>
+          </div>
+          <Link
+            href="/study"
+            prefetch={false}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 text-subheadline font-semibold text-rust-on-tint underline-offset-4 hover:underline"
+          >
+            Browse all {liveGuides.length} guides
+            <ArrowRight aria-hidden="true" strokeWidth={2} className="size-4" />
+          </Link>
+        </div>
+
+        <ul aria-label="Study guide subjects" className="mt-5 flex flex-wrap gap-2">
+          {subjectCounts.map(({ subject, anchor, count }) => (
+            <li key={subject}>
+              <Link
+                href={`/study#${anchor}`}
+                prefetch={false}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-divider bg-card px-3.5 text-footnote font-semibold text-label transition-[border-color,background-color,transform] duration-[140ms] ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-input hover:bg-hover-fill active:scale-[0.98]"
+              >
+                <span>{subject}</span>
+                <span className="tabular text-footnote font-medium text-supporting">{count}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+
+        <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {featuredVideos.map((p) => (
+            <li key={p.slug} className="h-full">
+              <VideoCard page={p} />
+            </li>
+          ))}
+        </ul>
+
+        <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {featuredNotes.map((p) => (
+            <li key={p.slug}>
+              <Link
+                href={`/study/${p.slug}`}
+                prefetch={false}
+                className="group relative flex min-h-16 items-center justify-between gap-3 overflow-hidden rounded-xl border border-divider bg-paper px-5 py-3.5 pl-6 text-on-paper shadow-card transition-[border-color,box-shadow,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] hover:shadow-card-raised active:scale-[0.99]"
+              >
+                <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-primary" />
+                <span className="min-w-0">
+                  <span className="block text-footnote font-semibold text-rust-on-paper">{p.subject}</span>
+                  <span className="block truncate text-headline text-on-paper transition-colors group-hover:text-rust-on-paper">
+                    {p.title}
+                  </span>
+                  <span className="block text-footnote text-on-paper-supporting">
+                    Notes · {p.flashcards.length} flashcards · {p.quiz.length} Q quiz
+                  </span>
+                </span>
+                <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-on-paper-supporting transition-transform duration-150 group-hover:translate-x-0.5" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   )
 }

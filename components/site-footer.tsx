@@ -38,7 +38,7 @@ export function SiteFooter() {
         <Column title="Product">
           <li><Link href="/#how-it-works" className={linkClass}>How it works</Link></li>
           <li><Link href="/arcade" prefetch={false} className={linkClass}>Arcade</Link></li>
-          <li><Link href="/study" prefetch={false} className={linkClass}>Free study sets</Link></li>
+          <li><Link href="/study" prefetch={false} className={linkClass}>Free study guides</Link></li>
           <li><Link href="/note/pricing" prefetch={false} className={linkClass}>Pricing</Link></li>
           <li><Link href="/note" prefetch={false} className={linkClass}>Continue on web</Link></li>
           <li>

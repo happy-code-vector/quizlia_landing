@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  ChevronsUpDown, FileText, Folder, Gamepad2, House, LogIn, Menu, PanelLeftClose, PanelLeftOpen,
+  BookOpen, ChevronsUpDown, FileText, Folder, Gamepad2, House, LogIn, Menu, PanelLeftClose, PanelLeftOpen,
   PenLine, Settings, type LucideIcon,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -55,6 +55,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { href: "/note", label: "Home", Icon: House, match: (p) => p === "/note" },
   { href: "/note/notes", label: "All notes", Icon: FileText, match: (p) => p.startsWith("/note/notes") },
+  { href: "/study", label: "Study guides", Icon: BookOpen, match: (p) => p.startsWith("/study") },
   ...(SKETCHED_WEB
     ? [{ href: "/note/sketched", label: "Sketched", Icon: PenLine, match: (p: string) => p.startsWith("/note/sketched") }]
     : []),

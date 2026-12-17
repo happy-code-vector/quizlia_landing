@@ -1,7 +1,7 @@
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { HeroDemo } from "@/components/landing/hero"
-import { Audiences, ClosingCta, Faq, Founder, HowItWorks } from "@/components/landing/sections"
+import { Audiences, ClosingCta, Faq, Founder, FreeStudyGuides, HowItWorks } from "@/components/landing/sections"
 
 // Landing page `/` on the welcome family (standards section 11, PR 6 of 6).
 export function Landing() {
@@ -13,6 +13,7 @@ export function Landing() {
       <main id="main">
         <HeroDemo />
         <HowItWorks />
+        <FreeStudyGuides />
         <Audiences />
         <Faq />
         <Founder />

@@ -1,10 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
+import { ArrowRight, ChevronRight } from "lucide-react";
 import { AppShell, SKETCHED_WEB, readLocalFolders, type ShellFolder } from "@/components/app/shell/AppShell";
 import type { SourceType } from "@/hooks/useGenerateContent";
 import type { ContentItem, Profile, Topic } from "@/lib/types";
 import type { StudyPositions } from "@/lib/studyPosition";
+import { studyPages } from "@/content/study/pages";
 import { DeckHero } from "./DeckHero";
 import { EmptyHero } from "./EmptyHero";
 import { NewNoteDialog } from "./NewNoteDialog";
@@ -30,6 +33,12 @@ export interface HomeViewProps {
   hideUsage?: boolean;
   signInHref?: string;
 }
+
+const STARTER_GUIDE_SLUGS = [
+  "how-world-war-2-began-in-europe",
+  "how-the-immune-system-works",
+  "comma-splice",
+];
 
 function greeting(now: Date, profile: Profile) {
   const h = now.getHours();
@@ -73,6 +82,12 @@ export function HomeView({
     return Object.fromEntries(list.map((f) => [f.id, f.name]));
   }, [folders, profile.id]);
 
+  const liveGuides = useMemo(() => studyPages.filter((p) => p.status === "live"), []);
+  const starterGuides = useMemo(() => {
+    const bySlug = new Map(liveGuides.map((p) => [p.slug, p]));
+    return STARTER_GUIDE_SLUGS.map((s) => bySlug.get(s)).filter((p) => p !== undefined);
+  }, [liveGuides]);
+
   return (
     <AppShell profile={profile} family="home" folders={folders} hideUsage={hideUsage} signInHref={signInHref}>
       <main id="main" className="min-w-0 flex-1 overflow-y-auto">
@@ -95,6 +110,47 @@ export function HomeView({
           )}
 
           <RecentNotes topics={topics} now={now} folderNames={folderNames} />
+
+          {topics.length === 0 && (
+            <section aria-labelledby="starter-guides" className="flex flex-col gap-3.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-4">
+                <div>
+                  <h2 id="starter-guides" className="text-title2 font-semibold text-label">
+                    Free study guides
+                  </h2>
+                  <p className="mt-0.5 text-subheadline text-supporting">
+                    Ready-made notes, flashcards and quizzes across {liveGuides.length} topics.
+                  </p>
+                </div>
+                <Link
+                  href="/study"
+                  className="inline-flex min-h-6 items-center gap-1 text-subheadline font-semibold text-rust-on-tint hover:underline"
+                >
+                  Browse all {liveGuides.length}
+                  <ArrowRight aria-hidden="true" strokeWidth={2} className="size-4" />
+                </Link>
+              </div>
+              <ul role="list" className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                {starterGuides.map((guide) => (
+                  <li key={guide.slug} className="min-w-0">
+                    <Link
+                      href={`/study/${guide.slug}`}
+                      className="ds-card ds-card-link group flex h-full items-center justify-between gap-3 p-4 text-label"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-footnote font-semibold text-rust">{guide.subject}</span>
+                        <span className="mt-0.5 block truncate text-headline">{guide.title}</span>
+                        <span className="mt-1 block text-footnote text-supporting">
+                          {guide.flashcards.length} flashcards · {guide.quiz.length} Q quiz
+                        </span>
+                      </span>
+                      <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-supporting transition-transform duration-150 group-hover:translate-x-0.5" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       </main>
 

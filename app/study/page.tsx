@@ -19,6 +19,7 @@ export const metadata: Metadata = {
 }
 
 const ORDER = ["History", "English", "Biology", "Chemistry", "Physics", "Earth science", "Math"]
+const subjectAnchor = (s: string) => `subject-${s.toLowerCase().replace(/\s+/g, "-")}`
 
 export default function StudyHub() {
   const live = studyPages.filter((p) => p.status === "live")
@@ -40,10 +41,15 @@ export default function StudyHub() {
           const withVideo = items.filter((p) => p.video)
           const plain = items.filter((p) => !p.video)
           return (
-            <section key={subject} aria-labelledby={`h-${subject}`} className="mt-9">
+            <section
+              key={subject}
+              id={subjectAnchor(subject)}
+              aria-labelledby={`h-${subjectAnchor(subject)}`}
+              className="mt-9 scroll-mt-6"
+            >
               <div className="flex items-center gap-3">
                 <span aria-hidden="true" className="h-6 w-1 rounded-full bg-primary" />
-                <h2 id={`h-${subject}`} className="text-title2 font-semibold text-label">{subject}</h2>
+                <h2 id={`h-${subjectAnchor(subject)}`} className="text-title2 font-semibold text-label">{subject}</h2>
                 <span className="tabular rounded-full bg-control px-2.5 py-0.5 text-footnote font-semibold text-supporting">
                   {items.length} sets
                 </span>

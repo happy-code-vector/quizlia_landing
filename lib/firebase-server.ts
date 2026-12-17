@@ -3,7 +3,7 @@
 
 import { StudyGuide } from "./studyGuide";
 
-const FIREBASE_PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+const FIREBASE_PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "quailizy";
 
 if (!FIREBASE_PROJECT_ID) {
   console.warn("NEXT_PUBLIC_FIREBASE_PROJECT_ID not set");
