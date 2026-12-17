@@ -26,14 +26,16 @@
   /* Cards and paper */
   --card: #FFFFFF;
   --card-stroke: transparent;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 20px rgb(0 0 0 / 0.06);
-  --card-shadow-raised: 0 2px 4px rgb(0 0 0 / 0.06), 0 10px 28px rgb(0 0 0 / 0.09);
+  --card-shadow: 0px 0px 0px 1px rgb(0 0 0 / 0.06), 0px 1px 1px -0.5px rgb(0 0 0 / 0.06), 0px 3px 3px -1.5px rgb(0 0 0 / 0.06), 0px 6px 6px -3px rgb(0 0 0 / 0.06), 0px 12px 12px -6px rgb(0 0 0 / 0.06), 0px 24px 24px -12px rgb(0 0 0 / 0.06);
+  --card-shadow-raised: 0px 0px 0px 1px rgb(0 0 0 / 0.07), 0px 2px 3px -1px rgb(0 0 0 / 0.07), 0px 6px 10px -2px rgb(0 0 0 / 0.07), 0px 16px 24px -6px rgb(0 0 0 / 0.08), 0px 32px 48px -12px rgb(0 0 0 / 0.09);
+  --pill-shadow: 0px 2px 3px -1px rgb(0 0 0 / 0.08), 0px 1px 0px 0px rgb(25 28 33 / 0.02), 0px 0px 0px 1px rgb(25 28 33 / 0.07);
   --paper: #FBF7EE;
   --on-paper: #1D1D1F;
   --paper-back-1: #F7F2E6;             /* deck stack, second card */
   --paper-back-2: #F3EDE0;             /* deck stack, third card */
   --on-paper-supporting: #5A5A60;      /* 6.6:1 on paper */
   --divider: rgb(0 0 0 / 0.08);
+  --rule-tick: rgb(0 0 0 / 0.22);
 
   /* Text */
   --label: #000000;
@@ -109,6 +111,7 @@
 
   /* Motion (W-9.7) */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .dark {
@@ -127,7 +130,9 @@
   --card-stroke: rgb(255 255 255 / 0.10);
   --card-shadow: none;
   --card-shadow-raised: none;
+  --pill-shadow: 0px 1px 2px rgb(0 0 0 / 0.35), 0px 0px 0px 1px rgb(255 255 255 / 0.10);
   --divider: rgb(255 255 255 / 0.10);
+  --rule-tick: rgb(255 255 255 / 0.24);
 
   --label: #FFFFFF;
   --text-supporting: rgb(235 235 245 / 0.64);
@@ -224,6 +229,7 @@
 
   --shadow-card: var(--card-shadow);
   --shadow-card-raised: var(--card-shadow-raised);
+  --shadow-pill: var(--pill-shadow);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -361,6 +367,26 @@
   .ds-card-link:active { transform: scale(0.99); }
 }
 
+/* Open editorial section rule with subtle architectural crosshair edge ticks. */
+.section-rule {
+  position: relative;
+  border-top: 1px solid var(--divider);
+}
+.section-rule::before,
+.section-rule::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  width: 7px;
+  height: 7px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--rule-tick), var(--rule-tick)) center / 1px 7px no-repeat,
+    linear-gradient(var(--rule-tick), var(--rule-tick)) center / 7px 1px no-repeat;
+}
+.section-rule::before { left: -3px; }
+.section-rule::after { right: -3px; }
+
 /* Buttons (W-4.2). These class names are used across the app; they now carry the lock styles. */
 .btn-primary,
 .btn-secondary {
@@ -392,7 +418,10 @@
   background-color: var(--primary-active);
   transform: scale(0.98);
 }
-.btn-secondary:active:not(:disabled) { background-color: var(--hover-fill); }
+.btn-secondary:active:not(:disabled) {
+  background-color: var(--hover-fill);
+  transform: scale(0.98);
+}
 .btn-primary:disabled,
 .btn-secondary:disabled {
   opacity: 0.4;

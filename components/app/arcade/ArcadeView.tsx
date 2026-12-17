@@ -51,7 +51,7 @@ export function ArcadeView({ topics, profileId }: ArcadeViewProps) {
             return (
               <li
                 key={g.slug}
-                className={`group ds-card flex flex-col gap-4 overflow-hidden p-4 transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-[var(--card-shadow-raised)] sm:p-5 dark:hover:border-white/20 ${spanClass}`}
+                className={`group ds-card flex flex-col gap-4 overflow-hidden p-4 transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:-translate-y-1 hover:shadow-[var(--card-shadow-raised)] sm:p-5 dark:hover:border-white/20 ${spanClass}`}
               >
                 <GameScenePreview slug={g.slug} featured={isFeatured} />
 

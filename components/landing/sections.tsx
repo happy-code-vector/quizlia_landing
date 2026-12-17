@@ -2,7 +2,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { ArrowRight, Check, ChevronDown } from "lucide-react"
 import { APP_STORE_URL } from "@/lib/constants"
-import { LazyVideo } from "@/components/landing/lazy-video"
+import { HowItWorksStage, type StepId } from "@/components/landing/how-it-works-demos"
 
 // Landing sections below the hero. Server components: every word is in the server-rendered HTML.
 // Section headings are sans (one serif line per screen, lock rule 2; the serif line is the hero h1).
@@ -30,34 +30,28 @@ export function Secondary({ href, children }: { href: string; children: React.Re
     <Link
       href={href}
       prefetch={false}
-      className="inline-flex h-12 items-center justify-center rounded-full border border-divider bg-card px-7 text-headline text-label transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:border-input active:bg-hover-fill"
+      className="inline-flex h-12 items-center justify-center rounded-full border border-divider bg-card px-7 text-headline text-label transition-[border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-input active:scale-[0.98] active:bg-hover-fill"
     >
       {children}
     </Link>
   )
 }
 
-const tiles = [
+const tiles: { step: StepId; title: string; description: string }[] = [
   {
     step: "1",
     title: "Add a lesson",
     description: "Paste a YouTube link or web page, upload a PDF, or take a photo of a textbook page.",
-    video: "/tiles/learn-from-any-link.mp4",
-    poster: "/tiles/learn-from-any-link.jpg",
   },
   {
     step: "2",
     title: "Read the notes",
     description: "A two-hour lecture becomes a short set of notes you can read in five minutes.",
-    video: "/tiles/youtube-summaries.mp4",
-    poster: "/tiles/youtube-summaries.jpg",
   },
   {
     step: "3",
     title: "Take the quiz",
     description: "Flashcards and a quiz from the same lesson show what still needs work before the test.",
-    video: "/tiles/quiz-yourself.mp4",
-    poster: "/tiles/quiz-yourself.jpg",
   },
 ]
 
@@ -69,9 +63,7 @@ export function HowItWorks() {
       <ol className="mt-5 grid gap-6 md:grid-cols-3 lg:gap-7">
         {tiles.map((t) => (
           <li key={t.title} className="flex flex-col">
-            <div className="overflow-hidden rounded-xl border border-divider shadow-card">
-              <LazyVideo src={t.video} poster={t.poster} label={`${t.title}: demo video`} />
-            </div>
+            <HowItWorksStage step={t.step} label={`${t.title}: ${t.description}`} />
             <div className="pt-3.5">
               <p className="tabular text-subheadline font-semibold text-rust-on-tint">Step {t.step}</p>
               <h3 className="mt-1 text-title3 font-semibold text-label">{t.title}</h3>
@@ -150,7 +142,7 @@ function AudienceStrip({ kind }: { kind: "parents" | "students" }) {
 export function Audiences() {
   return (
     <section aria-labelledby="who-h" className={`${section} py-8 lg:py-12`}>
-      <div className="border-t border-divider pt-8 lg:pt-12">
+      <div className="section-rule pt-8 lg:pt-12">
         <h2 id="who-h" className={h2}>Made for families and students</h2>
         <div className="mt-6 grid gap-8 md:grid-cols-2 md:gap-0 md:divide-x md:divide-divider">
           {audiences.map((a, idx) => (
@@ -227,7 +219,7 @@ export function Faq() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd).replace(/</g, "\\u003c") }}
       />
-      <div className="border-t border-divider pt-8 lg:pt-12">
+      <div className="section-rule pt-8 lg:pt-12">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.75fr)] lg:gap-12">
           <div>
             <h2 id="faq-h" className={h2}>Questions</h2>
@@ -266,7 +258,7 @@ const companies = ["Spotify", "Morgan Stanley", "NYSE / ICE", "City National Ban
 export function Founder() {
   return (
     <section id="about" aria-labelledby="about-h" className={`${section} py-8 lg:py-12`}>
-      <div className="border-t border-divider pt-8 lg:pt-12">
+      <div className="section-rule pt-8 lg:pt-12">
         <h2 id="about-h" className={h2}>Who builds QuizliAI</h2>
         <div className="mt-5 grid gap-6 md:grid-cols-[10rem_minmax(0,1fr)] md:items-start lg:gap-10">
           <div className="flex items-center gap-4 md:block">

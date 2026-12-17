@@ -24,7 +24,6 @@ const FORMAT_TAG: Record<SampleKind, string> = {
   PDF: "PDF",
   page: "WEB",
 };
-const ease = "ease-[cubic-bezier(0.2,0,0,1)]";
 
 export function LiveDemo({ hero = false }: { hero?: boolean }) {
   const [selected, setSelected] = useState<Sample>(demoSamples[0]!);
@@ -95,7 +94,7 @@ export function LiveDemo({ hero = false }: { hero?: boolean }) {
                 aria-pressed={on}
                 disabled={phase === "loading"}
                 onClick={() => run(s)}
-                className={`relative inline-flex h-[2.25rem] items-center gap-1.5 rounded-full px-3 text-footnote font-semibold text-label transition-colors duration-150 ${ease} after:absolute after:-inset-y-[0.25rem] after:inset-x-0 after:content-[""] disabled:opacity-40 ${
+                className={`relative inline-flex h-[2.25rem] items-center gap-1.5 rounded-full px-3 text-footnote font-semibold text-label transition-[background-color,border-color,transform] duration-[140ms] ease-[cubic-bezier(0.23,1,0.32,1)] enabled:active:scale-[0.97] after:absolute after:-inset-y-[0.25rem] after:inset-x-0 after:content-[""] disabled:opacity-40 ${
                   on
                     ? "border-[1.5px] border-rust bg-card"
                     : invite
@@ -181,6 +180,9 @@ export function LiveDemo({ hero = false }: { hero?: boolean }) {
 
 function ResultView({ sample, tab, onTab, runKey }: { sample: Sample; tab: Tab; onTab: (t: Tab) => void; runKey: number }) {
   const refs = useRef<Record<Tab, HTMLButtonElement | null>>({ notes: null, cards: null, quiz: null });
+  const activeIndex = Math.max(0, TABS.findIndex((t) => t.id === tab));
+  const thumbTranslate =
+    activeIndex === 0 ? "translate-x-0" : activeIndex === 1 ? "translate-x-full" : "translate-x-[200%]";
 
   function onKeyDown(e: React.KeyboardEvent, index: number) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -192,7 +194,11 @@ function ResultView({ sample, tab, onTab, runKey }: { sample: Sample; tab: Tab; 
 
   return (
     <div key={runKey} className="animate-[demo-in_200ms_cubic-bezier(0.2,0,0,1)]">
-      <div role="tablist" aria-label="Study set" className="inline-flex rounded-full bg-control p-1">
+      <div role="tablist" aria-label="Study set" className="relative grid w-full max-w-[20.5rem] grid-cols-3 rounded-full bg-control p-1">
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-card shadow-pill transition-transform duration-[180ms] ease-[cubic-bezier(0.23,1,0.32,1)] ${thumbTranslate}`}
+        />
         {TABS.map((t, i) => (
           <button
             key={t.id}
@@ -207,8 +213,8 @@ function ResultView({ sample, tab, onTab, runKey }: { sample: Sample; tab: Tab; 
             type="button"
             onClick={() => onTab(t.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
-            className={`min-h-9 rounded-full px-3.5 text-subheadline font-semibold transition-colors duration-150 ${
-              tab === t.id ? "bg-card text-label shadow-card" : "text-supporting hover:text-label"
+            className={`relative z-10 min-h-9 rounded-full px-2.5 text-subheadline font-semibold transition-colors duration-150 ${
+              tab === t.id ? "text-label" : "text-supporting hover:text-label"
             }`}
           >
             {t.label}
@@ -245,7 +251,7 @@ function NotesPane({ sample }: { sample: Sample }) {
 }
 
 const roundIcon =
-  "relative grid size-[2.125rem] place-items-center rounded-full border border-divider bg-card text-label hover:border-input after:absolute after:-inset-[0.3125rem] after:content-['']";
+  "relative grid size-[2.125rem] place-items-center rounded-full border border-divider bg-card text-label transition-[border-color,transform] duration-[140ms] ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-input active:scale-[0.95] after:absolute after:-inset-[0.3125rem] after:content-['']";
 
 function FlashcardsPane({ sample }: { sample: Sample }) {
   const [i, setI] = useState(0);
@@ -311,7 +317,7 @@ function QuizPane({ sample }: { sample: Sample }) {
               disabled={locked}
               aria-pressed={picked === j}
               onClick={() => setPicked(j)}
-              className={`flex min-h-11 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-subheadline font-semibold text-label transition-colors duration-150 disabled:cursor-default ${
+              className={`flex min-h-11 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-subheadline font-semibold text-label transition-[border-color,transform] duration-[140ms] ease-[cubic-bezier(0.23,1,0.32,1)] enabled:active:scale-[0.98] disabled:cursor-default ${
                 right
                   ? "border-2 border-success bg-card"
                   : wrong

@@ -19,7 +19,9 @@ function HeroCopy() {
         <Primary />
         <Secondary href="/note">Continue on web</Secondary>
       </div>
-      <p className="mt-3 text-subheadline text-supporting">Free to download. Android is coming soon.</p>
+      <p className="mt-3.5 text-footnote font-medium text-supporting">
+        Free to start on iPhone &amp; Web · Up to 4 kid profiles · Android coming soon
+      </p>
     </div>
   )
 }

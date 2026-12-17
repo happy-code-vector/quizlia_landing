@@ -100,18 +100,23 @@ export function PricingView({ plans, freePlan, currentPlan, loadingPlan, onChoos
   const features = <PlanFeatures plan={selected} headingId="includes" />;
 
   const faq = (
-    <section aria-labelledby="faq" className="mx-auto flex w-full max-w-[40rem] flex-col gap-3">
-      <h2 id="faq" className="text-title3 text-label">Questions</h2>
-      <div className="flex flex-col gap-2">
-        {FAQ.map((f) => (
-          <details key={f.q} className="ds-card group px-4 py-1">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-headline text-label [&::-webkit-details-marker]:hidden">
-              {f.q}
-              <ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-supporting transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" />
-            </summary>
-            <p className="pb-3 text-subheadline text-supporting">{f.a}</p>
-          </details>
-        ))}
+    <section aria-labelledby="faq" className="section-rule pt-8 lg:pt-10">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.65fr)] lg:gap-12">
+        <div>
+          <h2 id="faq" className="text-title2 font-semibold text-label">Questions</h2>
+          <p className="mt-1 text-subheadline text-supporting">Billing, trials and switching plans.</p>
+        </div>
+        <div className="divide-y divide-divider border-y border-divider">
+          {FAQ.map((f) => (
+            <details key={f.q} className="group">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 py-3.5 text-left text-headline text-label transition-colors duration-150 hover:text-rust-on-tint [&::-webkit-details-marker]:hidden">
+                <span>{f.q}</span>
+                <ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-supporting transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-open:rotate-180 motion-reduce:transition-none" />
+              </summary>
+              <p className="pb-4 pr-8 text-subheadline text-supporting">{f.a}</p>
+            </details>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -145,10 +150,16 @@ export function PricingView({ plans, freePlan, currentPlan, loadingPlan, onChoos
         <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[5fr_7fr] lg:items-start lg:gap-12">
           <div className="mx-auto flex w-full max-w-[30rem] flex-col gap-6 lg:mx-0 lg:max-w-none lg:pt-6">
             {heading}
-            <section aria-label="Example question" className="hidden rounded-[1.375rem] bg-paper p-6 text-on-paper shadow-card lg:block">
-              <p className="text-footnote font-semibold">Example from a quiz</p>
-              <p className="mt-2 text-title3">What gas do plants take in from the air?</p>
-              <p className="mt-3 text-subheadline">Carbon dioxide. Plants take it in through small pores in their leaves and use it, with light and water, to make sugar.</p>
+            <section
+              aria-label="Example question"
+              className="relative hidden overflow-hidden rounded-[1.375rem] border border-divider bg-paper p-6 pl-7 text-on-paper shadow-card lg:block"
+            >
+              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-primary" />
+              <p className="text-footnote font-semibold text-rust-on-paper">Example from a quiz</p>
+              <p className="mt-2 text-title3 font-semibold text-on-paper">What gas do plants take in from the air?</p>
+              <p className="mt-2.5 text-subheadline text-on-paper-supporting">
+                Carbon dioxide. Plants take it in through small pores in their leaves and use it, with light and water, to make sugar.
+              </p>
             </section>
             {selected.trialDays > 0 && (
               <ol aria-label="How the free trial works" className="hidden flex-col gap-4 lg:flex">

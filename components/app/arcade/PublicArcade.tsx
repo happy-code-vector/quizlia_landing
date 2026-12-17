@@ -95,7 +95,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
                 >
                   <Link
                     href={`/arcade/${game.slug}`}
-                    className="group ds-card flex w-full flex-col gap-4 overflow-hidden p-4 transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-[var(--card-shadow-raised)] active:translate-y-0 active:scale-[0.99] sm:p-5 dark:hover:border-white/20"
+                    className="group ds-card flex w-full flex-col gap-4 overflow-hidden p-4 transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:-translate-y-1 hover:shadow-[var(--card-shadow-raised)] active:translate-y-0 active:scale-[0.99] sm:p-5 dark:hover:border-white/20"
                   >
                     <GameScenePreview slug={game.slug} featured={isFeatured} />
 
