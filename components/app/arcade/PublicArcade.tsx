@@ -28,7 +28,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
       <a href="#main" className="skip-link">Skip to content</a>
       <div aria-hidden="true" className="family-surface family-welcome" />
       <SiteHeader />
-      <main id="main" className="mx-auto w-full max-w-[75rem] px-4 pb-16 pt-8 md:px-6 lg:px-8 lg:pb-24 lg:pt-14">
+      <main id="main" className="mx-auto w-full max-w-[75rem] px-4 pb-12 pt-6 md:px-6 lg:px-8 lg:pb-16 lg:pt-9">
         {/* Two-column editorial hero: copy left, playable warmup desk right */}
         <section
           aria-labelledby="arcade-h"
@@ -63,7 +63,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
         </section>
 
         {/* Asymmetric 6-column game showcase: 2 featured wide cards + 3 balanced cards below */}
-        <section aria-labelledby="games-h" className="mt-16 lg:mt-24">
+        <section aria-labelledby="games-h" className="mt-10 lg:mt-14">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 id="games-h" className="text-title2 font-semibold text-label lg:text-title">
@@ -140,7 +140,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
         {/* Warm paper callout strip (index-card rule; zero resting bear chrome per CLAUDE.md) */}
         <section
           aria-labelledby="own-notes-h"
-          className="relative mt-14 overflow-hidden rounded-[1.375rem] border border-divider bg-paper p-6 pl-8 text-on-paper shadow-[var(--card-shadow)] sm:p-8 sm:pl-10"
+          className="relative mt-10 overflow-hidden rounded-[1.375rem] border border-divider bg-paper p-6 pl-8 text-on-paper shadow-[var(--card-shadow)] sm:p-7 sm:pl-9"
         >
           <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-primary" />
           <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">

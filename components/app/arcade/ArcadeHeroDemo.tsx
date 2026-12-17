@@ -134,7 +134,7 @@ export function ArcadeHeroDemo() {
         {/* Header row: deck label + state-change-only mascot / streak */}
         <div className="flex min-h-12 items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-footnote font-semibold uppercase tracking-wider text-rust">
+            <p className="text-footnote font-semibold uppercase tracking-wider text-rust-on-paper">
               Try a 10-second warmup
             </p>
             <p className="mt-0.5 truncate text-footnote font-medium text-on-paper-supporting">
@@ -144,7 +144,7 @@ export function ArcadeHeroDemo() {
 
           <div className="flex shrink-0 items-center gap-2">
             {streak > 0 && !finished && (
-              <span className="anim-pop inline-flex items-center gap-1 rounded-full bg-rust/12 px-2.5 py-1 text-footnote font-semibold text-rust tabular">
+              <span className="anim-pop inline-flex items-center gap-1 rounded-full bg-rust/12 px-2.5 py-1 text-footnote font-semibold text-rust-on-paper tabular">
                 <Flame className="size-3.5" strokeWidth={2.25} />
                 {streak}
               </span>

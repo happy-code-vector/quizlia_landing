@@ -26,7 +26,7 @@ export function GameScenePreview({ slug, featured = false }: GameScenePreviewPro
 
           {/* Round timer pill */}
           <div className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-paper px-2.5 py-0.5 text-footnote font-semibold text-on-paper shadow-xs tabular">
-            <Timer className="size-3.5 text-rust" strokeWidth={2} />
+            <Timer className="size-3.5 text-rust-on-paper" strokeWidth={2} />
             0:45
           </div>
 
@@ -85,7 +85,7 @@ export function GameScenePreview({ slug, featured = false }: GameScenePreviewPro
             <div className="arcade-flip-perspective h-14 sm:h-16">
               <div className="arcade-flip-card arcade-flip-trigger relative h-full w-full">
                 <div className="arcade-flip-face absolute inset-0 flex items-center justify-center rounded-xl border border-black/10 bg-paper-back-2 shadow-xs">
-                  <span className="flex size-7 items-center justify-center rounded-full bg-rust/15 font-serif text-footnote font-bold text-rust">
+                  <span className="flex size-7 items-center justify-center rounded-full bg-rust/15 font-serif text-footnote font-bold text-rust-on-paper">
                     Q
                   </span>
                 </div>
@@ -121,7 +121,7 @@ export function GameScenePreview({ slug, featured = false }: GameScenePreviewPro
                 style={{ transitionDelay: "90ms" }}
               >
                 <div className="arcade-flip-face absolute inset-0 flex items-center justify-center rounded-xl border border-black/10 bg-paper-back-2 shadow-xs">
-                  <span className="flex size-7 items-center justify-center rounded-full bg-rust/15 font-serif text-footnote font-bold text-rust">
+                  <span className="flex size-7 items-center justify-center rounded-full bg-rust/15 font-serif text-footnote font-bold text-rust-on-paper">
                     Q
                   </span>
                 </div>

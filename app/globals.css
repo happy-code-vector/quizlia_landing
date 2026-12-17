@@ -42,6 +42,7 @@
   /* Rust, the only accent */
   --rust: #B85818;                     /* text and icons on white cards (4.72:1) */
   --rust-on-tint: #9E4A12;             /* Accent.foregroundOnTint */
+  --rust-on-paper: #9E4A12;            /* 5.8:1 on #FBF7EE paper in both light and dark modes */
   --rust-wash: rgb(184 88 24 / 0.12);
   --primary-fill: #B85818;             /* W-2.3: same fill in light and dark */
   --primary-hover: #A34E14;
@@ -199,6 +200,7 @@
   --color-supporting: var(--text-supporting);
   --color-rust: var(--rust);
   --color-rust-on-tint: var(--rust-on-tint);
+  --color-rust-on-paper: var(--rust-on-paper);
   --color-rust-wash: var(--rust-wash);
   --color-danger: var(--danger-text);
   --color-success: var(--success);
@@ -461,6 +463,16 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes demo-nudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(4px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .anim-nudge-x {
+    animation: demo-nudge 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 }
 

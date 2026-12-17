@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { Atom, BookOpen, ChevronRight, Dna, FlaskConical, Landmark, Mountain, Sigma, type LucideIcon } from "lucide-react"
+import { ChevronRight } from "lucide-react"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { studyPages } from "@/content/study/pages"
@@ -18,7 +18,6 @@ export const metadata: Metadata = {
   openGraph: { title, description, url: "/study", images: [{ url: "/og.png", width: 1200, height: 630 }] },
 }
 
-const ICONS: Record<string, LucideIcon> = { History: Landmark, English: BookOpen, Biology: Dna, Chemistry: FlaskConical, Physics: Atom, "Earth science": Mountain, Math: Sigma }
 const ORDER = ["History", "English", "Biology", "Chemistry", "Physics", "Earth science", "Math"]
 
 export default function StudyHub() {
@@ -40,15 +39,14 @@ export default function StudyHub() {
           if (items.length === 0) return null
           const withVideo = items.filter((p) => p.video)
           const plain = items.filter((p) => !p.video)
-          const Icon = ICONS[subject] ?? BookOpen
           return (
-            <section key={subject} aria-labelledby={`h-${subject}`} className="mt-12">
+            <section key={subject} aria-labelledby={`h-${subject}`} className="mt-9">
               <div className="flex items-center gap-3">
-                <span className="grid size-10 place-items-center rounded-full bg-rust-wash">
-                  <Icon aria-hidden="true" strokeWidth={1.75} className="size-5 text-rust" />
-                </span>
+                <span aria-hidden="true" className="h-6 w-1 rounded-full bg-primary" />
                 <h2 id={`h-${subject}`} className="text-title2 font-semibold text-label">{subject}</h2>
-                <span className="text-subheadline text-supporting">{items.length} sets</span>
+                <span className="tabular rounded-full bg-control px-2.5 py-0.5 text-footnote font-semibold text-supporting">
+                  {items.length} sets
+                </span>
               </div>
               {withVideo.length > 0 && (
                 <ul className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

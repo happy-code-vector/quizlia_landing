@@ -24,7 +24,7 @@ function Column({ title, children }: { title: string; children: React.ReactNode 
 export function SiteFooter() {
   return (
     <footer className="border-t border-divider bg-[var(--welcome-bottom)]">
-      <div className="mx-auto grid w-full max-w-[75rem] gap-8 px-4 py-12 md:grid-cols-2 md:px-6 lg:grid-cols-[2fr_1fr_1fr_1fr] lg:px-8">
+      <div className="mx-auto grid w-full max-w-[75rem] gap-8 px-4 py-8 md:grid-cols-2 md:px-6 lg:grid-cols-[2fr_1fr_1fr_1fr] lg:px-8 lg:py-10">
         <div>
           <Link href="/" className="inline-flex min-h-11 items-center gap-2.5">
             <Image src="/logo.png" alt="" width={32} height={32} className="size-8 rounded-[0.5rem]" />
@@ -66,7 +66,7 @@ export function SiteFooter() {
           </li>
         </Column>
       </div>
-      <div className="mx-auto flex w-full max-w-[75rem] flex-col gap-4 border-t border-divider px-4 py-6 sm:flex-row sm:items-center sm:justify-between md:px-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-[75rem] flex-col gap-4 border-t border-divider px-4 py-4 sm:flex-row sm:items-center sm:justify-between md:px-6 lg:px-8">
         <p className="text-footnote text-supporting">
           © {new Date().getFullYear()} QuizliAI
         </p>
