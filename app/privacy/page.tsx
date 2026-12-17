@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
+import { DesktopQrRail } from "@/components/app-qr"
 
 const URL = "https://www.quizliai.com/privacy"
 const CONTACT_EMAIL = "ahmad@foodpic.app"
@@ -227,6 +228,7 @@ export default function PrivacyPage() {
           </p>
         </Section>
       </main>
+      <DesktopQrRail />
       <SiteFooter />
     </>
   )

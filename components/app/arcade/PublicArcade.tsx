@@ -1,9 +1,12 @@
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { ArcadeHeroDemo } from "@/components/app/arcade/ArcadeHeroDemo";
 import { GameScenePreview } from "@/components/app/arcade/GameScenePreview";
+import { AppQrInline } from "@/components/app-qr";
+import { APP_STORE_URL } from "@/lib/constants";
 import type { GAMES, GameSlug } from "@/lib/arcade";
 
 const GAME_META: Record<
@@ -57,6 +60,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
             <p className="mt-4 text-footnote text-supporting">
               5 playable modes · Works on phone &amp; desktop · Free sample Biology deck
             </p>
+            <AppQrInline className="mt-5" />
           </div>
 
           <ArcadeHeroDemo />
@@ -153,14 +157,29 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
                 all five arcade modes automatically.
               </p>
             </div>
-            <Link
-              href="/note"
-              prefetch={false}
-              className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full bg-primary px-6 text-headline text-primary-foreground transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:bg-primary-hover active:scale-[0.98]"
-            >
-              Build a free deck
-              <ArrowRight aria-hidden="true" strokeWidth={2} className="size-4" />
-            </Link>
+            <div className="flex shrink-0 items-center gap-6">
+              <Link
+                href="/note"
+                prefetch={false}
+                className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full bg-primary px-6 text-headline text-primary-foreground transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:bg-primary-hover active:scale-[0.98]"
+              >
+                Build a free deck
+                <ArrowRight aria-hidden="true" strokeWidth={2} className="size-4" />
+              </Link>
+              <div className="hidden shrink-0 flex-col items-center gap-1.5 lg:flex">
+                <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">
+                  <Image
+                    src="/app-qr.svg"
+                    alt="QR code for QuizliAI on the App Store"
+                    width={96}
+                    height={96}
+                    unoptimized
+                    className="size-24 rounded-xl bg-white p-1.5 shadow-xs"
+                  />
+                </a>
+                <p className="text-footnote text-on-paper-supporting">Scan for iPhone app</p>
+              </div>
+            </div>
           </div>
         </section>
       </main>

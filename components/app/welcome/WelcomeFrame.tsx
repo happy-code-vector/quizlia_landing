@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { APP_STORE_URL } from "@/lib/constants";
+import { AppQrFooterRow, DesktopQrRail } from "@/components/app-qr";
 
 /**
  * Full-screen welcome-family frame (auth, pricing, subscription success). No app shell:
@@ -24,6 +26,20 @@ export function WelcomeFrame({
         {headerEnd}
       </header>
       <main id="main" className={`mx-auto w-full ${max} px-4 pt-2 pb-10 sm:px-6`}>{children}</main>
+      <DesktopQrRail minWide={width === "wide"} />
+      <footer className={`mx-auto w-full ${max} px-4 pb-10 sm:px-6 ${width === "wide" ? "min-[1340px]:hidden" : "lg:hidden"}`}>
+        <div className="flex items-center justify-between border-t border-divider pt-5">
+          <a
+            href={APP_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center text-footnote font-semibold text-rust-on-tint underline-offset-4 hover:underline sm:hidden"
+          >
+            Get the iPhone app →<span className="sr-only"> (opens the App Store)</span>
+          </a>
+          <AppQrFooterRow className={width === "wide" ? "min-[1340px]:!hidden" : "lg:!hidden"} />
+        </div>
+      </footer>
     </>
   );
 }

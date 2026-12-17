@@ -1,6 +1,7 @@
 import Link from "next/link"
 import Image from "next/image"
 import { ThemeSegmented } from "@/components/app/ThemeSegmented"
+import { AppQrFooterRow } from "@/components/app-qr"
 import { APP_STORE_URL } from "@/lib/constants"
 import { SUPPORT_EMAIL } from "@/lib/support"
 
@@ -33,6 +34,7 @@ export function SiteFooter() {
           <p className="mt-2 max-w-[22rem] text-subheadline text-supporting">
             Notes, flashcards and quizzes from the lessons you already have.
           </p>
+          <AppQrFooterRow className="mt-5" />
         </div>
 
         <Column title="Product">

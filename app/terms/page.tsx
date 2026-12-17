@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
+import { DesktopQrRail } from "@/components/app-qr"
 
 // Replaces the Google Site at sites.google.com/view/quizliai-terms (effective
 // 2025-08-30). Every promise here must match what the iOS app and this site
@@ -146,6 +147,7 @@ export default function TermsPage() {
           </p>
         </Section>
       </main>
+      <DesktopQrRail />
       <SiteFooter />
     </>
   )

@@ -2,14 +2,17 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   BookOpen, ChevronsUpDown, FileText, Folder, Gamepad2, House, LogIn, Menu, PanelLeftClose, PanelLeftOpen,
-  PenLine, Settings, type LucideIcon,
+  PenLine, Settings, Smartphone, type LucideIcon,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { UsageIndicator } from "@/components/app/UsageIndicator";
+import { DesktopQrRail } from "@/components/app-qr";
+import { APP_STORE_URL } from "@/lib/constants";
 import { localFoldersKey } from "@/lib/folderSync";
 
 export type Family = "home" | "study" | "people" | "welcome";
@@ -189,6 +192,7 @@ export function AppShell({ profile, family, children, folders: givenFolders, hid
         </nav>
 
         <div className="flex min-h-0 min-w-0 flex-1">{children}</div>
+        {!expanded && <DesktopQrRail />}
       </div>
     </TooltipProvider>
   );
@@ -296,6 +300,42 @@ function NavBody({ expanded, pathname, profile, initial, folders, hideUsage, sig
       </div>
 
       <div className="flex flex-col gap-3">
+        {railBelowLg && expanded && (
+          <a
+            href={APP_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group hidden items-center gap-2.5 border-t border-divider px-1 pt-3 lg:flex"
+          >
+            <span className="shrink-0 rounded-lg border border-black/10 bg-white p-1">
+              <Image
+                src="/app-qr.svg"
+                alt="QR code to download QuizliAI on the App Store"
+                width={56}
+                height={56}
+                unoptimized
+                className="size-14"
+              />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="text-footnote font-semibold text-label transition-colors group-hover:text-rust">
+                iPhone app
+              </span>
+              <span className="text-footnote text-supporting">Scan with camera</span>
+            </span>
+          </a>
+        )}
+        {!railBelowLg && (
+          <a
+            href={APP_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex h-10 items-center gap-3 rounded-xl px-3 text-subheadline hover:bg-hover-fill"
+          >
+            <Smartphone aria-hidden="true" strokeWidth={STROKE} className="size-5 shrink-0 text-supporting" />
+            <span>iPhone app</span>
+          </a>
+        )}
         {!hideUsage && profile && (
           <div className={showBlock}>
             <div className="w-full"><UsageIndicator profileId={profile.id} /></div>

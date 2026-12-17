@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
+import { APP_STORE_URL } from "@/lib/constants";
+import { DesktopQrRail } from "@/components/app-qr";
 
 /**
  * Full-screen people-family frame for screens shown before a profile exists (sign in, create profile).
@@ -19,6 +21,17 @@ export function PeopleFrame({ backHref, backLabel = "Back", children }: { backHr
         )}
       </header>
       <main id="main" className="mx-auto w-full max-w-[30rem] px-4 pt-2 pb-10">{children}</main>
+      <DesktopQrRail />
+      <div className="mx-auto w-full max-w-[30rem] px-4 pb-8 lg:hidden">
+        <a
+          href={APP_STORE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center text-footnote font-semibold text-rust-on-tint underline-offset-4 hover:underline"
+        >
+          Get the iPhone app →<span className="sr-only"> (opens the App Store)</span>
+        </a>
+      </div>
     </>
   );
 }

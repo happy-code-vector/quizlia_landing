@@ -4,6 +4,7 @@
 // event — navigating here would navigate twice.
 import { useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { DesktopQrRail } from "@/components/app-qr";
 import "@/lib/games/theme.css";
 
 export function GameHost({ children }: { children: ReactNode }) {
@@ -32,7 +33,13 @@ export function GameHost({ children }: { children: ReactNode }) {
   }, [router]);
 
   // Scoped .qg-host locks viewport height (h-dvh) so gameplay never scrolls underneath a demo banner.
-  return <div className="qg-host flex h-dvh w-full flex-col overflow-hidden">{children}</div>;
+  // DesktopQrRail sits outside .qg-host so global tokens apply and fixed positioning adds 0px height.
+  return (
+    <>
+      <div className="qg-host flex h-dvh w-full flex-col overflow-hidden">{children}</div>
+      <DesktopQrRail />
+    </>
+  );
 }
 
 /** Shared loading state while a play page reads its deck. */

@@ -1,7 +1,6 @@
-import Image from "next/image"
 import { LiveDemo } from "@/components/landing/live-demo"
 import { Primary, Secondary } from "@/components/landing/sections"
-import { APP_STORE_URL } from "@/lib/constants"
+import { AppQrInline } from "@/components/app-qr"
 
 // Hero copy is server-rendered (section 11: view-source holds the h1 and hero copy).
 // The h1 is the page's one serif line (lock rule 2). One rust capsule above the fold (lock rule 4).
@@ -24,31 +23,7 @@ function HeroCopy() {
       <p className="mt-3.5 text-footnote font-medium text-supporting">
         Free to start on iPhone &amp; Web · Up to 4 kid profiles · Android coming soon
       </p>
-      <a
-        href={APP_STORE_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="group mt-5 hidden items-center gap-3.5 rounded-2xl border border-divider bg-card/85 p-2.5 pr-4 shadow-pill transition-[border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-input active:scale-[0.99] lg:inline-flex"
-      >
-        <span className="shrink-0 rounded-xl border border-black/10 bg-white p-1">
-          <Image
-            src="/app-qr.svg"
-            alt="QR code to download QuizliAI on the App Store"
-            width={68}
-            height={68}
-            unoptimized
-            className="size-[4.25rem]"
-          />
-        </span>
-        <span className="flex flex-col">
-          <span className="text-subheadline font-semibold text-label transition-colors group-hover:text-rust">
-            Scan for the iPhone app
-          </span>
-          <span className="text-footnote text-supporting">
-            Point your camera to open the App Store
-          </span>
-        </span>
-      </a>
+      <AppQrInline className="mt-5" />
     </div>
   )
 }

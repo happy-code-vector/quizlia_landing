@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { ToastProvider } from "@/components/app/ToastContainer";
 import { RouteFocus } from "@/components/app/shell/RouteFocus";
-import { AppPromoQRCard } from "@/components/app/AppPromoQRCard";
 import { watchAdminFlag } from "@/lib/admin";
 import { ensureCurrentProfile } from "@/lib/profileStore";
 
@@ -48,7 +47,6 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
   return (
     <>
       <RouteFocus />
-      {!pathname?.startsWith("/note/play/") && <AppPromoQRCard />}
       {children}
     </>
   );

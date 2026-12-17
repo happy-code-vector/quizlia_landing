@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Cloud, Plus } from "lucide-react";
+import { APP_STORE_URL } from "@/lib/constants";
+import { DesktopQrRail } from "@/components/app-qr";
 import type { Profile } from "@/lib/types";
 import { FAMILY_KID_LIMIT, isParent } from "@/lib/profileStore";
 import { CardDialog } from "@/components/app/CardDialog";
@@ -218,9 +220,18 @@ export function ProfilePickerView({
                 Continue with {current.name}
               </Button>
             )}
+            <a
+              href={APP_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center text-footnote font-semibold text-rust-on-tint underline-offset-4 hover:underline lg:hidden"
+            >
+              Get the iPhone app →<span className="sr-only"> (opens the App Store)</span>
+            </a>
           </div>
         )}
       </main>
+      <DesktopQrRail />
 
       <CardDialog
         open={!!editingProfile}
