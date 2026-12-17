@@ -37,7 +37,7 @@ export function GameHost({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="qg-host flex h-dvh w-full flex-col overflow-hidden">{children}</div>
-      <DesktopQrRail />
+      <DesktopQrRail minGame />
     </>
   );
 }

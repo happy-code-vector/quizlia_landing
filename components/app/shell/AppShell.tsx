@@ -192,7 +192,9 @@ export function AppShell({ profile, family, children, folders: givenFolders, hid
         </nav>
 
         <div className="flex min-h-0 min-w-0 flex-1">{children}</div>
-        {!expanded && <DesktopQrRail />}
+        <div className={expanded ? "lg:hidden" : ""}>
+          <DesktopQrRail />
+        </div>
       </div>
     </TooltipProvider>
   );

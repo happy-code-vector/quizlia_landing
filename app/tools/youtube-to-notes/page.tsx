@@ -73,7 +73,7 @@ export default function YoutubeToNotesPage() {
         }}
       />
       <SiteHeader />
-      <main id="main" className="mx-auto w-full max-w-[45rem] px-4 pb-28 pt-8 md:px-6 lg:pb-16 lg:pt-12">
+      <main id="main" className="mx-auto w-full max-w-[45rem] pl-4 pr-4 pb-28 pt-8 min-[500px]:pb-16 min-[500px]:pr-28 md:pl-6 min-[940px]:pr-6 lg:pt-12">
         <h1 className="font-serif text-large-title text-label">Turn a YouTube video into notes, flashcards and a quiz</h1>
         <p className="mt-4 text-body text-label">
           Paste the link to a lesson, lecture or explainer. QuizliAI reads the captions and builds a set you can study from, so you do not have to pause the video and write things down.
@@ -134,7 +134,7 @@ export default function YoutubeToNotesPage() {
       <DownloadRail slug="youtube-to-notes" />
       <SiteFooter />
       {/* Room for the fixed download bar on phones, so the last footer line stays visible. */}
-      <div aria-hidden="true" className="h-24 lg:hidden" />
+      <div aria-hidden="true" className="h-24 min-[500px]:hidden" />
     </>
   )
 }

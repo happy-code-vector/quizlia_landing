@@ -77,7 +77,7 @@ export default async function StudyPageRoute({ params }: Props) {
       />
       <VideoSource />
       <SiteHeader />
-      <main id="main" className="mx-auto w-full max-w-[45rem] px-4 pb-28 pt-8 md:px-6 lg:pb-16 lg:pt-12">
+      <main id="main" className="mx-auto w-full max-w-[45rem] pl-4 pr-4 pb-28 pt-8 min-[500px]:pb-16 min-[500px]:pr-28 md:pl-6 min-[940px]:pr-6 lg:pt-12">
         <p className="text-subheadline font-semibold text-rust-on-tint">{page.subject}</p>
         <h1 className="mt-1 font-serif text-large-title text-label">{page.title}</h1>
         <p className="mt-4 text-body text-label">{page.context}</p>
@@ -179,7 +179,7 @@ export default async function StudyPageRoute({ params }: Props) {
       <DownloadRail slug={page.slug} />
       <SiteFooter />
       {/* Room for the fixed download bar on phones, so the last footer line stays visible. */}
-      <div aria-hidden="true" className="h-24 lg:hidden" />
+      <div aria-hidden="true" className="h-24 min-[500px]:hidden" />
     </>
   )
 }

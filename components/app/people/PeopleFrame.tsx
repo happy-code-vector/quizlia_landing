@@ -20,9 +20,9 @@ export function PeopleFrame({ backHref, backLabel = "Back", children }: { backHr
           </Link>
         )}
       </header>
-      <main id="main" className="mx-auto w-full max-w-[30rem] px-4 pt-2 pb-10">{children}</main>
+      <main id="main" className="mx-auto w-full max-w-[30rem] pl-4 pr-4 pt-2 pb-10 min-[500px]:pr-28 min-[700px]:pr-4">{children}</main>
       <DesktopQrRail />
-      <div className="mx-auto w-full max-w-[30rem] px-4 pb-8 lg:hidden">
+      <div className="mx-auto w-full max-w-[30rem] px-4 pb-8 min-[500px]:hidden">
         <a
           href={APP_STORE_URL}
           target="_blank"

@@ -79,25 +79,30 @@ export function AppQrFooterRow({
 }
 
 /**
- * Slim right-edge sticky desktop QR tab matching DownloadRail geometry.
+ * Slim right-edge sticky desktop/split-pane QR tab matching DownloadRail geometry.
  * Fixed position adds 0px height to 100dvh viewports.
  */
 export function DesktopQrRail({
   href = APP_STORE_URL,
+  minGame = false,
 }: {
   href?: string;
+  minGame?: boolean;
 }) {
+  const showAside = minGame ? "hidden md:block" : "hidden min-[500px]:block";
+  const showLink = minGame ? "hidden md:flex" : "hidden min-[500px]:flex";
+
   return (
-    <aside aria-label="Get the QuizliAI app" className="hidden lg:block">
+    <aside aria-label="Get the QuizliAI app" className={showAside}>
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Get the app. Scan the QR code with your iPhone camera, or click it to open the App Store."
         style={{ boxShadow: "var(--card-shadow-raised)" }}
-        className="fixed right-0 top-20 z-30 hidden w-[7.25rem] flex-col items-center gap-2 rounded-l-[1.25rem] border border-r-0 border-card-stroke bg-card py-3 pl-3 pr-3 lg:flex"
+        className={`fixed right-0 top-20 z-30 w-[5.5rem] flex-col items-center gap-1.5 rounded-l-2xl border border-r-0 border-card-stroke bg-card px-2 py-2.5 lg:w-[7.25rem] lg:gap-2 lg:rounded-l-[1.25rem] lg:px-3 lg:py-3 ${showLink}`}
       >
-        <span className="block rounded-lg bg-white p-1.5">
+        <span className="block rounded-lg bg-white p-1 lg:p-1.5">
           <Image
             src="/app-qr.svg"
             alt=""
@@ -105,10 +110,10 @@ export function DesktopQrRail({
             width={84}
             height={84}
             unoptimized
-            className="size-[5.25rem]"
+            className="size-16 lg:size-[5.25rem]"
           />
         </span>
-        <span className="text-subheadline font-semibold text-rust">Get the app</span>
+        <span className="text-footnote font-semibold text-rust lg:text-subheadline">Get the app</span>
       </a>
     </aside>
   );

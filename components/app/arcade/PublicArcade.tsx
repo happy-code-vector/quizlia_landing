@@ -31,7 +31,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
       <a href="#main" className="skip-link">Skip to content</a>
       <div aria-hidden="true" className="family-surface family-welcome" />
       <SiteHeader />
-      <main id="main" className="mx-auto w-full max-w-[75rem] px-4 pb-12 pt-6 md:px-6 lg:px-8 lg:pr-36 lg:pb-16 lg:pt-9 min-[1440px]:pr-8">
+      <main id="main" className="mx-auto w-full max-w-[75rem] pl-4 pr-4 pb-12 pt-6 min-[500px]:pr-28 md:pl-6 lg:pl-8 lg:pr-36 lg:pb-16 lg:pt-9 min-[1440px]:pr-8">
         {/* Two-column editorial hero: copy left, playable warmup desk right */}
         <section
           aria-labelledby="arcade-h"

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { APP_STORE_URL } from "@/lib/constants";
-import { AppQrFooterRow, DesktopQrRail } from "@/components/app-qr";
+import { DesktopQrRail } from "@/components/app-qr";
 
 /**
  * Full-screen welcome-family frame (auth, pricing, subscription success). No app shell:
@@ -25,19 +25,18 @@ export function WelcomeFrame({
         <Link href="/" className="inline-flex min-h-11 items-center rounded-full text-headline text-label">QuizliAI</Link>
         {headerEnd}
       </header>
-      <main id="main" className={`mx-auto w-full ${max} px-4 pt-2 pb-10 sm:px-6 ${width === "wide" ? "lg:pr-36 min-[1360px]:pr-6" : ""}`}>{children}</main>
+      <main id="main" className={`mx-auto w-full ${max} pl-4 pr-4 pt-2 pb-10 sm:pl-6 ${width === "wide" ? "min-[500px]:pr-28 lg:pr-36 min-[1360px]:pr-6" : "min-[500px]:pr-28 min-[700px]:pr-6"}`}>{children}</main>
       <DesktopQrRail />
-      <footer className={`mx-auto w-full ${max} px-4 pb-10 sm:px-6 lg:hidden`}>
+      <footer className={`mx-auto w-full ${max} px-4 pb-10 sm:px-6 min-[500px]:hidden`}>
         <div className="flex items-center justify-between border-t border-divider pt-5">
           <a
             href={APP_STORE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center text-footnote font-semibold text-rust-on-tint underline-offset-4 hover:underline sm:hidden"
+            className="inline-flex min-h-11 items-center text-footnote font-semibold text-rust-on-tint underline-offset-4 hover:underline"
           >
             Get the iPhone app →<span className="sr-only"> (opens the App Store)</span>
           </a>
-          <AppQrFooterRow className="lg:!hidden" />
         </div>
       </footer>
     </>

@@ -29,7 +29,7 @@ export default function StudyHub() {
       <a href="#main" className="skip-link">Skip to content</a>
       <div aria-hidden="true" className="family-surface family-welcome" />
       <SiteHeader />
-      <main id="main" className="mx-auto w-full max-w-[75rem] px-4 pb-28 pt-8 md:px-6 lg:px-8 lg:pb-16 lg:pr-40 lg:pt-12">
+      <main id="main" className="mx-auto w-full max-w-[75rem] pl-4 pr-4 pb-28 pt-8 min-[500px]:pb-16 min-[500px]:pr-28 md:pl-6 lg:pl-8 lg:pr-40 lg:pt-12 min-[1440px]:pr-8">
         <h1 className="font-serif text-large-title text-label">Free study sets</h1>
         <p className="mt-3 max-w-[40rem] text-body text-supporting">
           A short summary, 3 flashcards and a 3-question quiz on each topic. Free to read and try.
@@ -113,7 +113,7 @@ export default function StudyHub() {
       <DownloadRail slug="hub" />
       <SiteFooter />
       {/* Room for the fixed download bar on phones, so the last footer line stays visible. */}
-      <div aria-hidden="true" className="h-24 lg:hidden" />
+      <div aria-hidden="true" className="h-24 min-[500px]:hidden" />
     </>
   )
 }

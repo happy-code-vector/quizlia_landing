@@ -20,7 +20,7 @@ export function PhoneBar({ href }: { href: string }) {
   if (hidden) return null
 
   return (
-    <aside aria-label="Download QuizliAI" className="fixed inset-x-0 bottom-0 z-40 border-t border-divider bg-card/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
+    <aside aria-label="Download QuizliAI" className="fixed inset-x-0 bottom-0 z-40 border-t border-divider bg-card/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur min-[500px]:hidden">
       <div className="mx-auto flex max-w-[45rem] items-center justify-between gap-3">
         <p className="text-headline text-label">Get the app</p>
         <div className="flex items-center gap-1">

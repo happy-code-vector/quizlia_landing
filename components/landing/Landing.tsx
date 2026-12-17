@@ -11,7 +11,7 @@ export function Landing() {
       <a href="#main" className="skip-link">Skip to content</a>
       <div aria-hidden="true" className="family-surface family-welcome" />
       <SiteHeader />
-      <main id="main" className="lg:pr-28 min-[1440px]:pr-0">
+      <main id="main" className="min-[500px]:pr-24 lg:pr-28 min-[1440px]:pr-0">
         <HeroDemo />
         <HowItWorks />
         <FreeStudyGuides />

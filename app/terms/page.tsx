@@ -31,7 +31,7 @@ export default function TermsPage() {
       <a href="#main" className="skip-link">Skip to content</a>
       <div aria-hidden="true" className="family-surface family-welcome" />
       <SiteHeader />
-      <main id="main" className="mx-auto w-full max-w-[45rem] px-4 pb-16 pt-8 md:px-6 lg:pt-12">
+      <main id="main" className="mx-auto w-full max-w-[45rem] pl-4 pr-4 pb-16 pt-8 min-[500px]:pr-28 md:pl-6 min-[940px]:pr-6 lg:pt-12">
         <h1 className="font-serif text-large-title text-label">QuizliAI Terms of Service</h1>
         <p className="mt-3 text-callout text-supporting">Effective date: {EFFECTIVE_DATE}</p>
         <p className="mt-4 text-body text-label">

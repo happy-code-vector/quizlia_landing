@@ -109,7 +109,7 @@ export function ProfilePickerView({
         )}
       </header>
 
-      <main id="main" className="mx-auto flex w-full max-w-[45rem] flex-col gap-6 px-4 pt-2 pb-10">
+      <main id="main" className="mx-auto flex w-full max-w-[45rem] flex-col gap-6 pl-4 pr-4 pt-2 pb-10 min-[500px]:pr-28 min-[940px]:pr-4">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <img src="/mascot/quizliai_mascot_wave.webp" alt="" width={26} height={26} className="size-[1.625rem] object-contain" />
@@ -224,7 +224,7 @@ export function ProfilePickerView({
               href={APP_STORE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-11 items-center text-footnote font-semibold text-rust-on-tint underline-offset-4 hover:underline lg:hidden"
+              className="inline-flex min-h-11 items-center text-footnote font-semibold text-rust-on-tint underline-offset-4 hover:underline min-[500px]:hidden"
             >
               Get the iPhone app →<span className="sr-only"> (opens the App Store)</span>
             </a>
