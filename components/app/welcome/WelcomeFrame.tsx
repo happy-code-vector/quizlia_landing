@@ -25,9 +25,9 @@ export function WelcomeFrame({
         <Link href="/" className="inline-flex min-h-11 items-center rounded-full text-headline text-label">QuizliAI</Link>
         {headerEnd}
       </header>
-      <main id="main" className={`mx-auto w-full ${max} px-4 pt-2 pb-10 sm:px-6`}>{children}</main>
-      <DesktopQrRail minWide={width === "wide"} />
-      <footer className={`mx-auto w-full ${max} px-4 pb-10 sm:px-6 ${width === "wide" ? "min-[1340px]:hidden" : "lg:hidden"}`}>
+      <main id="main" className={`mx-auto w-full ${max} px-4 pt-2 pb-10 sm:px-6 ${width === "wide" ? "lg:pr-36 min-[1360px]:pr-6" : ""}`}>{children}</main>
+      <DesktopQrRail />
+      <footer className={`mx-auto w-full ${max} px-4 pb-10 sm:px-6 lg:hidden`}>
         <div className="flex items-center justify-between border-t border-divider pt-5">
           <a
             href={APP_STORE_URL}
@@ -37,7 +37,7 @@ export function WelcomeFrame({
           >
             Get the iPhone app →<span className="sr-only"> (opens the App Store)</span>
           </a>
-          <AppQrFooterRow className={width === "wide" ? "min-[1340px]:!hidden" : "lg:!hidden"} />
+          <AppQrFooterRow className="lg:!hidden" />
         </div>
       </footer>
     </>

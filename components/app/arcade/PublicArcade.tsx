@@ -5,7 +5,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { ArcadeHeroDemo } from "@/components/app/arcade/ArcadeHeroDemo";
 import { GameScenePreview } from "@/components/app/arcade/GameScenePreview";
-import { AppQrInline } from "@/components/app-qr";
+import { DesktopQrRail } from "@/components/app-qr";
 import { APP_STORE_URL } from "@/lib/constants";
 import type { GAMES, GameSlug } from "@/lib/arcade";
 
@@ -31,7 +31,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
       <a href="#main" className="skip-link">Skip to content</a>
       <div aria-hidden="true" className="family-surface family-welcome" />
       <SiteHeader />
-      <main id="main" className="mx-auto w-full max-w-[75rem] px-4 pb-12 pt-6 md:px-6 lg:px-8 lg:pb-16 lg:pt-9">
+      <main id="main" className="mx-auto w-full max-w-[75rem] px-4 pb-12 pt-6 md:px-6 lg:px-8 lg:pr-36 lg:pb-16 lg:pt-9 min-[1440px]:pr-8">
         {/* Two-column editorial hero: copy left, playable warmup desk right */}
         <section
           aria-labelledby="arcade-h"
@@ -60,7 +60,6 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
             <p className="mt-4 text-footnote text-supporting">
               5 playable modes · Works on phone &amp; desktop · Free sample Biology deck
             </p>
-            <AppQrInline className="mt-5" />
           </div>
 
           <ArcadeHeroDemo />
@@ -183,6 +182,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
           </div>
         </section>
       </main>
+      <DesktopQrRail />
       <SiteFooter />
     </>
   );

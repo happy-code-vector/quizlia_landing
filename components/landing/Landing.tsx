@@ -1,5 +1,6 @@
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
+import { DesktopQrRail } from "@/components/app-qr"
 import { HeroDemo } from "@/components/landing/hero"
 import { Audiences, ClosingCta, Faq, Founder, FreeStudyGuides, HowItWorks } from "@/components/landing/sections"
 
@@ -10,7 +11,7 @@ export function Landing() {
       <a href="#main" className="skip-link">Skip to content</a>
       <div aria-hidden="true" className="family-surface family-welcome" />
       <SiteHeader />
-      <main id="main">
+      <main id="main" className="lg:pr-28 min-[1440px]:pr-0">
         <HeroDemo />
         <HowItWorks />
         <FreeStudyGuides />
@@ -19,6 +20,7 @@ export function Landing() {
         <Founder />
         <ClosingCta />
       </main>
+      <DesktopQrRail />
       <SiteFooter />
     </>
   )

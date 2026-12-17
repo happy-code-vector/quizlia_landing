@@ -17,7 +17,7 @@ export async function DownloadRail({ slug }: { slug: string }) {
         rel="noopener noreferrer"
         aria-label="Get the app. Scan the QR code with your iPhone camera, or click it to open the App Store."
         style={{ boxShadow: "var(--card-shadow-raised)" }}
-        className="fixed right-0 top-28 z-30 hidden w-[7.25rem] flex-col items-center gap-2 rounded-l-[1.25rem] border border-r-0 border-card-stroke bg-card py-3 pl-3 pr-3 lg:flex"
+        className="fixed right-0 top-20 z-30 hidden w-[7.25rem] flex-col items-center gap-2 rounded-l-[1.25rem] border border-r-0 border-card-stroke bg-card py-3 pl-3 pr-3 lg:flex"
       >
         <span aria-hidden="true" className="block size-24 rounded-lg bg-white p-1.5 [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: svg }} />
         <span className="text-subheadline font-semibold text-rust">Get the app</span>

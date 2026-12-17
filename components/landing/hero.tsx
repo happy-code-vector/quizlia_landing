@@ -1,6 +1,5 @@
 import { LiveDemo } from "@/components/landing/live-demo"
 import { Primary, Secondary } from "@/components/landing/sections"
-import { AppQrInline } from "@/components/app-qr"
 
 // Hero copy is server-rendered (section 11: view-source holds the h1 and hero copy).
 // The h1 is the page's one serif line (lock rule 2). One rust capsule above the fold (lock rule 4).
@@ -23,7 +22,6 @@ function HeroCopy() {
       <p className="mt-3.5 text-footnote font-medium text-supporting">
         Free to start on iPhone &amp; Web · Up to 4 kid profiles · Android coming soon
       </p>
-      <AppQrInline className="mt-5" />
     </div>
   )
 }

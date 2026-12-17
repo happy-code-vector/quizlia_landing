@@ -84,22 +84,18 @@ export function AppQrFooterRow({
  */
 export function DesktopQrRail({
   href = APP_STORE_URL,
-  minWide = false,
 }: {
   href?: string;
-  minWide?: boolean;
 }) {
   return (
-    <aside aria-label="Get the QuizliAI app" className={minWide ? "hidden min-[1340px]:block" : "hidden lg:block"}>
+    <aside aria-label="Get the QuizliAI app" className="hidden lg:block">
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Get the app. Scan the QR code with your iPhone camera, or click it to open the App Store."
         style={{ boxShadow: "var(--card-shadow-raised)" }}
-        className={`fixed right-0 top-28 z-30 w-[7.25rem] flex-col items-center gap-2 rounded-l-[1.25rem] border border-r-0 border-card-stroke bg-card py-3 pl-3 pr-3 ${
-          minWide ? "hidden min-[1340px]:flex" : "hidden lg:flex"
-        }`}
+        className="fixed right-0 top-20 z-30 hidden w-[7.25rem] flex-col items-center gap-2 rounded-l-[1.25rem] border border-r-0 border-card-stroke bg-card py-3 pl-3 pr-3 lg:flex"
       >
         <span className="block rounded-lg bg-white p-1.5">
           <Image
