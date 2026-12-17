@@ -9,7 +9,7 @@ import { getFirebaseSubscription } from "@/lib/firebaseSubscription";
 import { isAdminUser } from "@/lib/admin";
 import { PromoCodeInput } from "@/components/app/PromoCodeInput";
 import { useAuth } from "@/lib/auth";
-import { deleteProfile, readCurrentProfile, readProfiles, updateProfile } from "@/lib/profileStore";
+import { deleteProfile, ensureCurrentProfile, readProfiles, updateProfile } from "@/lib/profileStore";
 import { deleteAccount } from "@/lib/deleteAccount";
 import { useToast } from "@/components/app/ToastContainer";
 import type { Profile } from "@/lib/types";
@@ -25,17 +25,13 @@ export default function SettingsPage() {
   const [family, setFamily] = useState(false);
 
   useEffect(() => {
-    const current = readCurrentProfile();
-    if (!current) {
-      router.push("/note/profile-selection");
-      return;
-    }
+    const current = ensureCurrentProfile();
     setProfile(current);
     setProfiles(readProfiles());
     const sub = getSubscription(current.id);
     setSubscription(sub);
     setFamily(resolveEffectivePlan(sub.planId).maxProfiles > 1);
-  }, [router]);
+  }, []);
 
   // Family rules come from the account plan for signed-in users (same source as iOS).
   useEffect(() => {
@@ -61,7 +57,8 @@ export default function SettingsPage() {
       }}
       onDeleteProfile={async () => {
         await deleteProfile(profile, user?.email);
-        router.push("/note/profile-selection");
+        const remaining = readProfiles();
+        router.push(remaining.length > 0 ? "/note/profile-selection" : "/");
       }}
       onSignOut={async () => {
         await signOut();

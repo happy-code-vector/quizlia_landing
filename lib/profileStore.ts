@@ -9,6 +9,7 @@ export type ProfileKind = "student" | "parent";
 
 /** Family plan: one parent plus up to four kids (same rule as iOS profileLimit). */
 export const FAMILY_KID_LIMIT = 4;
+export const GUEST_DEFAULT_NAME = "Student";
 
 export function isParent(p: { type?: string }): boolean {
   return p.type === "parent";
@@ -40,6 +41,47 @@ export function setCurrentProfile(profile: Profile): void {
   localStorage.setItem("currentProfile", JSON.stringify(profile));
 }
 
+export function isEmptyGuestProfile(profile: Profile): boolean {
+  if (!profile.isGuestDefault) return false;
+  try {
+    const raw = localStorage.getItem(`content_${profile.id}`);
+    if (!raw) return true;
+    const parsed = JSON.parse(raw);
+    return !Array.isArray(parsed) || parsed.length === 0;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Ensures an active local profile exists so visitors entering /note land directly in the
+ * workspace without being forced through a profile-creation detour first.
+ */
+export function ensureCurrentProfile(preferredName?: string | null): Profile {
+  const current = readCurrentProfile();
+  const list = readProfiles();
+  if (current) {
+    if (list.length === 0) writeProfiles([current]);
+    return current;
+  }
+  if (list.length > 0) {
+    setCurrentProfile(list[0]);
+    return list[0];
+  }
+  const trimmed = preferredName?.trim().slice(0, 30);
+  const created: Profile = {
+    id: Date.now(),
+    name: trimmed || GUEST_DEFAULT_NAME,
+    type: "student",
+    avatar: "avatar-1",
+    createdAt: new Date().toISOString(),
+    ...(trimmed ? {} : { isGuestDefault: true }),
+  };
+  writeProfiles([created]);
+  setCurrentProfile(created);
+  return created;
+}
+
 /** Same-name profiles are the same person (case-insensitive), as in the iOS name-based merge. */
 export function nameTaken(name: string, profiles: Profile[], exceptId?: number): boolean {
   const n = name.trim().toLowerCase();
@@ -55,12 +97,14 @@ export function profileNameError(name: string, profiles: Profile[], exceptId?: n
 }
 
 export async function updateProfile(updated: Profile, accountEmail?: string | null): Promise<void> {
-  writeProfiles(readProfiles().map((p) => (p.id === updated.id ? updated : p)));
-  if (readCurrentProfile()?.id === updated.id) setCurrentProfile(updated);
+  const clean: Profile = { ...updated };
+  delete clean.isGuestDefault;
+  writeProfiles(readProfiles().map((p) => (p.id === clean.id ? clean : p)));
+  if (readCurrentProfile()?.id === clean.id) setCurrentProfile(clean);
   if (accountEmail) {
     await saveProfileToFirebase(accountEmail, {
-      ...updated,
-      createdAt: updated.createdAt ?? new Date().toISOString(),
+      ...clean,
+      createdAt: clean.createdAt ?? new Date().toISOString(),
     });
   }
 }

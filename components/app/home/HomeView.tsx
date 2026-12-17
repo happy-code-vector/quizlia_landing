@@ -28,12 +28,14 @@ export interface HomeViewProps {
   /** Fixture routes pass folders directly; the real page lets the shell read the local cache. */
   folders?: ShellFolder[];
   hideUsage?: boolean;
+  signInHref?: string;
 }
 
-function greeting(now: Date, name: string) {
+function greeting(now: Date, profile: Profile) {
   const h = now.getHours();
   const part = h < 12 ? "morning" : h < 18 ? "afternoon" : "evening";
-  return `Good ${part}, ${name}`;
+  if (profile.isGuestDefault || !profile.name.trim()) return `Good ${part}`;
+  return `Good ${part}, ${profile.name}`;
 }
 
 /**
@@ -51,6 +53,7 @@ export function HomeView({
   now: givenNow,
   folders,
   hideUsage,
+  signInHref,
 }: HomeViewProps) {
   const [newNoteSource, setNewNoteSource] = useState<SourceType | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -71,10 +74,10 @@ export function HomeView({
   }, [folders, profile.id]);
 
   return (
-    <AppShell profile={profile} family="home" folders={folders} hideUsage={hideUsage}>
+    <AppShell profile={profile} family="home" folders={folders} hideUsage={hideUsage} signInHref={signInHref}>
       <main id="main" className="min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[70rem] flex-col gap-7 px-4 py-6 md:px-6 lg:px-8 lg:py-8">
-          <h1 tabIndex={-1} className="text-title font-bold">{greeting(now, profile.name)}</h1>
+          <h1 tabIndex={-1} className="text-title font-bold">{greeting(now, profile)}</h1>
 
           <div className={showSketch ? "grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,45rem)_minmax(20rem,1fr)]" : "max-w-[45rem]"}>
             {deck ? <DeckHero deck={deck} /> : <EmptyHero onPick={openNewNote} />}

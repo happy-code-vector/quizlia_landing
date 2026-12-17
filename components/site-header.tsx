@@ -3,7 +3,6 @@ import Image from "next/image"
 
 const links = [
   { href: "/#how-it-works", label: "How it works" },
-  { href: "/#demo", label: "Try it" },
   { href: "/arcade", label: "Arcade" },
   { href: "/#faq", label: "FAQ" },
   { href: "/#about", label: "About" },
@@ -33,20 +32,13 @@ export function SiteHeader() {
           ))}
         </nav>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center">
           <Link
             href="/auth/login"
             prefetch={false}
-            className="hidden min-h-11 items-center rounded-full px-3 text-subheadline font-semibold text-label underline-offset-4 hover:underline sm:inline-flex"
+            className="inline-flex h-10 items-center rounded-full border border-divider bg-card px-4 text-subheadline font-semibold text-label transition-[border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-input active:scale-[0.98] active:bg-hover-fill"
           >
             Sign in
-          </Link>
-          <Link
-            href="/note"
-            prefetch={false}
-            className="inline-flex h-11 items-center rounded-full border border-divider bg-card px-4 text-subheadline font-semibold text-label transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:border-input active:bg-hover-fill"
-          >
-            Continue on web
           </Link>
         </div>
       </div>

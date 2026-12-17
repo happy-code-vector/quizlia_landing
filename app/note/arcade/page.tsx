@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app/shell/AppShell";
 import { ArcadeView } from "@/components/app/arcade/ArcadeView";
 import { topicsWithFlashcards } from "@/lib/arcade";
+import { ensureCurrentProfile } from "@/lib/profileStore";
 import type { Profile } from "@/lib/types";
 
 export default function ArcadePage() {
@@ -11,9 +12,7 @@ export default function ArcadePage() {
   const [topics, setTopics] = useState<{ id: string; title: string }[]>([]);
 
   useEffect(() => {
-    const currentProfile = localStorage.getItem("currentProfile");
-    if (!currentProfile) return;
-    const profileData = JSON.parse(currentProfile);
+    const profileData = ensureCurrentProfile();
     setProfile(profileData);
     const stored = localStorage.getItem(`content_${profileData.id}`);
     if (!stored) return;

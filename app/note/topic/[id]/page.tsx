@@ -15,6 +15,7 @@ import { doc, deleteDoc } from "firebase/firestore";
 import { isAdminUser, publishNoteToLibrary } from "@/lib/publishNote";
 import { recordQuizAttempt } from "@/lib/quizAttempts";
 import { readStudyPosition, writeStudyPosition } from "@/lib/studyPosition";
+import { ensureCurrentProfile } from "@/lib/profileStore";
 import { AppShell } from "@/components/app/shell/AppShell";
 import { NoteView } from "@/components/app/note/NoteView";
 import { useNoteChat } from "@/components/app/note/useNoteChat";
@@ -55,13 +56,7 @@ export default function TopicDetailPage() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const currentProfile = localStorage.getItem("currentProfile");
-      if (!currentProfile) {
-        router.push("/note/profile-selection");
-        return;
-      }
-
-      const profileData = JSON.parse(currentProfile);
+      const profileData = ensureCurrentProfile();
       setProfile(profileData);
 
       const storedContent = localStorage.getItem(`content_${profileData.id}`);

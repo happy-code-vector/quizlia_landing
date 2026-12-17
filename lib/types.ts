@@ -148,6 +148,7 @@ export interface Profile {
   email?: string;
   gradeLevel?: string;
   createdAt?: string;
+  isGuestDefault?: boolean;
 }
 
 // Legacy content item stored per profile (content_<profileId>)

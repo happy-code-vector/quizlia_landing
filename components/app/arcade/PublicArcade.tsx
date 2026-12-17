@@ -50,7 +50,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
                 Play Match Rush
                 <ArrowRight aria-hidden="true" strokeWidth={2} className="size-4" />
               </Link>
-              <Link href="/auth/signup" prefetch={false} className="btn-secondary h-12 px-7">
+              <Link href="/note" prefetch={false} className="btn-secondary h-12 px-7">
                 Play with your notes
               </Link>
             </div>
@@ -154,7 +154,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
               </p>
             </div>
             <Link
-              href="/auth/signup"
+              href="/note"
               prefetch={false}
               className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full bg-primary px-6 text-headline text-primary-foreground transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:bg-primary-hover active:scale-[0.98]"
             >

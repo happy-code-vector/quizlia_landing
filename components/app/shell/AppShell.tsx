@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  ChevronsUpDown, FileText, Folder, Gamepad2, House, Menu, PanelLeftClose, PanelLeftOpen,
+  ChevronsUpDown, FileText, Folder, Gamepad2, House, LogIn, Menu, PanelLeftClose, PanelLeftOpen,
   PenLine, Settings, type LucideIcon,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -35,6 +35,8 @@ interface AppShellProps {
   folders?: ShellFolder[];
   /** Fixture routes skip the live usage meter (it reads localStorage). */
   hideUsage?: boolean;
+  /** Optional sign-in link shown in the footer stack for signed-out web visitors. */
+  signInHref?: string;
 }
 
 /** Web never generates Sketched visuals; it only shows ones made on iPhone. Off until the read route ships. */
@@ -97,7 +99,7 @@ function useFolders(profile: ShellProfile | null, given?: ShellFolder[]) {
  * Desktop (>= 1024): 256px sidebar, collapsible to the rail, state in localStorage.
  * The page renders its own <main id="main"> inside children.
  */
-export function AppShell({ profile, family, children, folders: givenFolders, hideUsage }: AppShellProps) {
+export function AppShell({ profile, family, children, folders: givenFolders, hideUsage, signInHref }: AppShellProps) {
   const pathname = usePathname() ?? "";
   const [expanded, setExpanded] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -161,6 +163,7 @@ export function AppShell({ profile, family, children, folders: givenFolders, hid
               initial={initial}
               folders={folders}
               hideUsage={hideUsage}
+              signInHref={signInHref}
             />
           </SheetContent>
         </Sheet>
@@ -178,6 +181,7 @@ export function AppShell({ profile, family, children, folders: givenFolders, hid
             initial={initial}
             folders={folders}
             hideUsage={hideUsage}
+            signInHref={signInHref}
             onToggle={toggle}
             railBelowLg
           />
@@ -212,12 +216,13 @@ interface NavBodyProps {
   initial: string;
   folders: ShellFolder[];
   hideUsage?: boolean;
+  signInHref?: string;
   onToggle?: () => void;
   /** In the md..lg range the sidebar is always a rail, whatever the stored state. */
   railBelowLg?: boolean;
 }
 
-function NavBody({ expanded, pathname, profile, initial, folders, hideUsage, onToggle, railBelowLg }: NavBodyProps) {
+function NavBody({ expanded, pathname, profile, initial, folders, hideUsage, signInHref, onToggle, railBelowLg }: NavBodyProps) {
   // Label visibility: in the sheet always; in the nav only at lg and when expanded.
   const showLabel = railBelowLg ? (expanded ? "hidden lg:inline" : "hidden") : "inline";
   const showBlock = railBelowLg ? (expanded ? "hidden lg:flex" : "hidden") : "flex";
@@ -294,6 +299,14 @@ function NavBody({ expanded, pathname, profile, initial, folders, hideUsage, onT
           <div className={showBlock}>
             <div className="w-full"><UsageIndicator profileId={profile.id} /></div>
           </div>
+        )}
+        {signInHref && (
+          <NavLink
+            item={{ href: signInHref, label: "Sign in", Icon: LogIn, match: () => false }}
+            active={false}
+            showLabel={showLabel}
+            tipHidden={tipHidden}
+          />
         )}
         <NavLink
           item={{ href: "/note/settings", label: "Settings", Icon: Settings, match: (p) => p.startsWith("/note/settings") }}

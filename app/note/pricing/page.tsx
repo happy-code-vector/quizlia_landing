@@ -1,31 +1,24 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { auth } from "@/lib/firebase";
 import { SUBSCRIPTION_PLANS, getSubscription, type SubscriptionPlan } from "@/lib/subscription";
+import { ensureCurrentProfile } from "@/lib/profileStore";
 import { PricingView } from "@/components/app/welcome/PricingView";
 
 export default function PricingPage() {
-  const router = useRouter();
   const [profileId, setProfileId] = useState<number | null>(null);
   const [currentPlan, setCurrentPlan] = useState<string>("free");
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
 
   useEffect(() => {
-    const profile = localStorage.getItem("currentProfile");
-    if (profile) {
-      const parsed = JSON.parse(profile);
-      setProfileId(parsed.id);
-      setCurrentPlan(getSubscription(parsed.id).planId);
-    }
+    const parsed = ensureCurrentProfile();
+    setProfileId(parsed.id);
+    setCurrentPlan(getSubscription(parsed.id).planId);
   }, []);
 
   const handleChoose = async (plan: SubscriptionPlan): Promise<string | null> => {
-    if (!profileId) {
-      router.push("/note/profile-selection");
-      return null;
-    }
+    const activeProfileId = profileId ?? ensureCurrentProfile().id;
     setLoadingPlan(plan.id);
     try {
       const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : null;
@@ -35,7 +28,7 @@ export default function PricingPage() {
           "Content-Type": "application/json",
           ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
         },
-        body: JSON.stringify({ priceId: plan.stripePriceId, profileId, planId: plan.id }),
+        body: JSON.stringify({ priceId: plan.stripePriceId, profileId: activeProfileId, planId: plan.id }),
       });
       const data = await response.json().catch(() => ({}));
       if (data.url) {

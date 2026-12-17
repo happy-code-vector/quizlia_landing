@@ -79,9 +79,9 @@ export default function YoutubeToNotesPage() {
         </p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
           <Link
-            href="/auth/signup"
+            href="/note"
             prefetch={false}
-            className="inline-flex h-12 items-center justify-center rounded-full bg-primary px-7 text-headline text-primary-foreground transition-opacity duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:opacity-90"
+            className="inline-flex h-12 items-center justify-center rounded-full bg-primary px-7 text-headline text-primary-foreground transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-primary-hover active:scale-[0.98]"
           >
             Make my first set
           </Link>

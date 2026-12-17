@@ -18,6 +18,7 @@ import { GenerateContentSheet } from "@/components/app/GenerateContentSheet";
 import { FolderTile } from "@/components/app/notes/FolderTile";
 import { TopicCard } from "@/components/app/notes/TopicCard";
 import { Topic, ContentItem, Profile, removeTopicItems } from "@/lib/types";
+import { ensureCurrentProfile } from "@/lib/profileStore";
 import { Icon } from "@/components/app/Icon";
 
 interface Folder {
@@ -108,12 +109,7 @@ function NotesExplorer() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const currentProfile = localStorage.getItem("currentProfile");
-      if (!currentProfile) {
-        router.push("/note/profile-selection");
-        return;
-      }
-      const profileData = JSON.parse(currentProfile);
+      const profileData = ensureCurrentProfile();
       setProfile(profileData);
       // Folders follow the account: local cache first, then cloud merge.
       syncProfileFolders(profileData).then(setFolders);
