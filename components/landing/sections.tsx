@@ -1,6 +1,6 @@
 import Image from "next/image"
 import Link from "next/link"
-import { ArrowRight, ChevronDown } from "lucide-react"
+import { ArrowRight, Check, ChevronDown } from "lucide-react"
 import { APP_STORE_URL } from "@/lib/constants"
 import { LazyVideo } from "@/components/landing/lazy-video"
 
@@ -66,12 +66,14 @@ export function HowItWorks() {
     <section id="how-it-works" aria-labelledby="how-h" className={`${section} py-8 lg:py-12`}>
       <h2 id="how-h" className={h2}>How it works</h2>
       <p className={lead}>One lesson in, a full study set out.</p>
-      <ol className="mt-5 grid gap-4 md:grid-cols-3 lg:gap-5">
+      <ol className="mt-5 grid gap-6 md:grid-cols-3 lg:gap-7">
         {tiles.map((t) => (
-          <li key={t.title} className="ds-card p-3">
-            <LazyVideo src={t.video} poster={t.poster} label={`${t.title}: demo video`} />
-            <div className="px-2 pb-1.5 pt-3.5">
-              <p className="tabular text-subheadline font-semibold text-rust">Step {t.step}</p>
+          <li key={t.title} className="flex flex-col">
+            <div className="overflow-hidden rounded-xl border border-divider shadow-card">
+              <LazyVideo src={t.video} poster={t.poster} label={`${t.title}: demo video`} />
+            </div>
+            <div className="pt-3.5">
+              <p className="tabular text-subheadline font-semibold text-rust-on-tint">Step {t.step}</p>
               <h3 className="mt-1 text-title3 font-semibold text-label">{t.title}</h3>
               <p className="mt-1 text-subheadline text-supporting">{t.description}</p>
             </div>
@@ -105,65 +107,42 @@ const audiences = [
   },
 ]
 
-function AudienceVignette({ kind }: { kind: "parents" | "students" }) {
+function AudienceStrip({ kind }: { kind: "parents" | "students" }) {
   if (kind === "parents") {
     return (
-      <div
-        aria-hidden="true"
-        className="arcade-ruled-stage relative overflow-hidden rounded-xl border border-black/[0.06] p-3.5 dark:border-white/[0.08]"
-      >
-        <div className="flex items-center justify-between gap-2 text-footnote font-semibold">
-          <span className="text-label">Family account</span>
-          <span className="tabular rounded-full bg-paper px-2.5 py-0.5 text-rust-on-paper shadow-xs">
-            Up to 4 profiles
+      <div aria-hidden="true" className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-2 rounded-full border border-rust/40 bg-card px-3 py-1 text-footnote font-semibold text-label">
+          <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-footnote font-semibold text-primary-foreground">
+            M
           </span>
-        </div>
-        <div className="mt-2.5 grid grid-cols-3 gap-2">
-          <div className="rounded-lg border-[1.5px] border-primary bg-paper px-2.5 py-2 shadow-xs">
-            <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary text-footnote font-semibold text-primary-foreground">
-              M
-            </span>
-            <p className="mt-1 truncate text-footnote font-semibold text-on-paper">Maya</p>
-            <p className="truncate text-footnote text-on-paper-supporting">12 sets</p>
-          </div>
-          <div className="rounded-lg border border-black/10 bg-paper px-2.5 py-2 shadow-xs">
-            <span className="inline-flex size-6 items-center justify-center rounded-full bg-paper-back-2 text-footnote font-semibold text-on-paper">
-              L
-            </span>
-            <p className="mt-1 truncate text-footnote font-semibold text-on-paper">Leo</p>
-            <p className="truncate text-footnote text-on-paper-supporting">8 sets</p>
-          </div>
-          <div className="flex flex-col justify-between rounded-lg border border-dashed border-black/20 bg-paper/80 px-2.5 py-2">
-            <span className="inline-flex size-6 items-center justify-center rounded-full bg-paper-back-1 text-footnote font-semibold text-on-paper-supporting">
-              +2
-            </span>
-            <p className="mt-1 truncate text-footnote font-semibold text-on-paper-supporting">Included</p>
-          </div>
-        </div>
+          Maya · 12 sets
+        </span>
+        <span className="inline-flex items-center gap-2 rounded-full border border-divider bg-card px-3 py-1 text-footnote font-semibold text-label">
+          <span className="inline-flex size-5 items-center justify-center rounded-full bg-control text-footnote font-semibold text-label">
+            L
+          </span>
+          Leo · 8 sets
+        </span>
+        <span className="inline-flex items-center rounded-full border border-dashed border-input px-3 py-1 text-footnote font-medium text-supporting">
+          +2 kids
+        </span>
       </div>
     )
   }
 
   return (
-    <div
-      aria-hidden="true"
-      className="arcade-dot-stage relative flex items-center justify-between gap-2.5 overflow-hidden rounded-xl border border-black/[0.06] p-3.5 dark:border-white/[0.08]"
-    >
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="truncate rounded-lg border border-black/10 bg-paper px-2.5 py-1.5 text-footnote font-semibold text-on-paper shadow-xs">
-          PDF · Ch. 4
-        </div>
-        <div className="truncate rounded-lg border border-black/10 bg-paper px-2.5 py-1.5 text-footnote font-semibold text-on-paper shadow-xs">
-          Video · 18m
-        </div>
-      </div>
-      <ArrowRight strokeWidth={2} className="size-4 shrink-0 text-rust" />
-      <div className="relative min-w-0 flex-1 overflow-hidden rounded-xl border border-black/12 bg-paper px-3 py-2.5 pl-4 text-on-paper shadow-sm">
-        <span className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-primary" />
-        <p className="text-footnote font-semibold text-success-on-paper">Ready to study</p>
-        <p className="mt-0.5 truncate text-subheadline font-semibold text-on-paper">Notes &amp; cards</p>
-        <p className="truncate text-footnote text-on-paper-supporting">3 quiz questions</p>
-      </div>
+    <div aria-hidden="true" className="flex flex-wrap items-center gap-2">
+      <span className="rounded-full border border-divider bg-card px-3 py-1 text-footnote font-semibold text-label">
+        PDF · Ch. 4
+      </span>
+      <span className="rounded-full border border-divider bg-card px-3 py-1 text-footnote font-semibold text-label">
+        Video · 18m
+      </span>
+      <ArrowRight strokeWidth={2} className="size-3.5 shrink-0 text-rust-on-tint" />
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-rust/40 bg-card px-3 py-1 text-footnote font-semibold text-label">
+        <Check strokeWidth={2.25} className="size-3.5 text-success" />
+        Notes, cards &amp; quiz
+      </span>
     </div>
   )
 }
@@ -171,23 +150,32 @@ function AudienceVignette({ kind }: { kind: "parents" | "students" }) {
 export function Audiences() {
   return (
     <section aria-labelledby="who-h" className={`${section} py-8 lg:py-12`}>
-      <h2 id="who-h" className={h2}>Made for families and students</h2>
-      <div className="mt-5 grid gap-4 md:grid-cols-2 lg:gap-5">
-        {audiences.map((a) => (
-          <div key={a.eyebrow} className="ds-card p-5 lg:p-6">
-            <AudienceVignette kind={a.kind} />
-            <p className="mt-4 text-subheadline font-semibold text-rust">{a.eyebrow}</p>
-            <h3 className="mt-1 text-title3 font-semibold text-label">{a.title}</h3>
-            <ul className="mt-3 space-y-2">
-              {a.points.map((p) => (
-                <li key={p} className="flex items-start gap-2.5 text-callout text-label">
-                  <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-rust" />
-                  <span>{p}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+      <div className="border-t border-divider pt-8 lg:pt-12">
+        <h2 id="who-h" className={h2}>Made for families and students</h2>
+        <div className="mt-6 grid gap-8 md:grid-cols-2 md:gap-0 md:divide-x md:divide-divider">
+          {audiences.map((a, idx) => (
+            <div
+              key={a.eyebrow}
+              className={
+                idx === 0
+                  ? "md:pr-8 lg:pr-12"
+                  : "border-t border-divider pt-6 md:border-t-0 md:pl-8 md:pt-0 lg:pl-12"
+              }
+            >
+              <AudienceStrip kind={a.kind} />
+              <p className="mt-4 text-subheadline font-semibold text-rust-on-tint">{a.eyebrow}</p>
+              <h3 className="mt-1 text-title3 font-semibold text-label">{a.title}</h3>
+              <ul className="mt-3 space-y-2">
+                {a.points.map((p) => (
+                  <li key={p} className="flex items-start gap-2.5 text-callout text-label">
+                    <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-rust-on-tint" />
+                    <span>{p}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   )
@@ -239,32 +227,34 @@ export function Faq() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd).replace(/</g, "\\u003c") }}
       />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.75fr)] lg:gap-12">
-        <div>
-          <h2 id="faq-h" className={h2}>Questions</h2>
-          <p className={lead}>Answers for parents and students.</p>
-          <p className="mt-3 text-subheadline text-supporting">
-            Want to try a finished set first?{" "}
-            <Link href="/study" prefetch={false} className="font-semibold text-rust-on-tint underline underline-offset-4">
-              Browse free study sets
-            </Link>
-            .
-          </p>
-        </div>
-        <div className="divide-y divide-divider border-y border-divider">
-          {faqs.map((f) => (
-            <details key={f.question} className="group">
-              <summary className="flex min-h-12 list-none items-center justify-between gap-4 py-3.5 text-left text-headline text-label transition-colors duration-150 hover:text-rust-on-tint [&::-webkit-details-marker]:hidden">
-                <span>{f.question}</span>
-                <ChevronDown
-                  aria-hidden="true"
-                  strokeWidth={1.75}
-                  className="size-5 shrink-0 text-supporting transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)] group-open:rotate-180"
-                />
-              </summary>
-              <p className="pb-4 pr-8 text-callout text-supporting">{f.answer}</p>
-            </details>
-          ))}
+      <div className="border-t border-divider pt-8 lg:pt-12">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.75fr)] lg:gap-12">
+          <div>
+            <h2 id="faq-h" className={h2}>Questions</h2>
+            <p className={lead}>Answers for parents and students.</p>
+            <p className="mt-3 text-subheadline text-supporting">
+              Want to try a finished set first?{" "}
+              <Link href="/study" prefetch={false} className="font-semibold text-rust-on-tint underline underline-offset-4">
+                Browse free study sets
+              </Link>
+              .
+            </p>
+          </div>
+          <div className="divide-y divide-divider border-y border-divider">
+            {faqs.map((f) => (
+              <details key={f.question} className="group">
+                <summary className="flex min-h-12 list-none items-center justify-between gap-4 py-3.5 text-left text-headline text-label transition-colors duration-150 hover:text-rust-on-tint [&::-webkit-details-marker]:hidden">
+                  <span>{f.question}</span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    strokeWidth={1.75}
+                    className="size-5 shrink-0 text-supporting transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)] group-open:rotate-180"
+                  />
+                </summary>
+                <p className="pb-4 pr-8 text-callout text-supporting">{f.answer}</p>
+              </details>
+            ))}
+          </div>
         </div>
       </div>
     </section>

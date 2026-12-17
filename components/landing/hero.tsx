@@ -28,9 +28,9 @@ function HeroCopy() {
 export function HeroDemo() {
   return (
     <section aria-labelledby="hero-h" className="mx-auto w-full max-w-[75rem] px-4 pb-6 pt-5 md:px-6 lg:px-8 lg:pb-10 lg:pt-8">
-      <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-10">
+      <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-10">
         <HeroCopy />
-        <div id="demo" className="scroll-mt-4">
+        <div id="demo" className="min-w-0 scroll-mt-4">
           <h2 className="sr-only">Try the demo</h2>
           <LiveDemo hero />
         </div>

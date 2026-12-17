@@ -2,11 +2,11 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownRight, ArrowRight, Check, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { demoSamples, type Sample, type SampleKind } from "@/content/demoSamples";
 
 // Landing demo (no backend): pre-filled with a finished sample set on Frame 1 so there is
-// zero empty dead space, with a guided nudge inviting visitors to trigger another sample build.
+// zero empty dead space, with an anchored pointer inviting visitors to trigger another sample build.
 // The bear appears only at state changes (generating, a right answer), never at rest.
 
 type Phase = "loading" | "result";
@@ -55,12 +55,6 @@ export function LiveDemo({ hero = false }: { hero?: boolean }) {
     timers.current.push(setTimeout(() => setPhase("result"), STEP_MS * 3 + FINISH_MS));
   }
 
-  function cycleNextSample() {
-    const currentIndex = demoSamples.findIndex((s) => s.id === selected.id);
-    const nextSample = demoSamples[(currentIndex + 1) % demoSamples.length]!;
-    run(nextSample);
-  }
-
   const steps = [
     `Reading the ${selected.kind}`,
     "Writing your notes",
@@ -70,75 +64,72 @@ export function LiveDemo({ hero = false }: { hero?: boolean }) {
   const showGuidedCue = !hasSwitched && phase === "result";
 
   return (
-    <div className={`ds-card w-full p-4 sm:p-5 ${hero ? "rounded-[1.375rem]" : ""}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor="demo-link" className="text-subheadline font-semibold text-label">
-          Lesson link or file <span className="font-normal text-supporting">(sample)</span>
-        </label>
-        <span className="text-footnote text-supporting">Ready to inspect</span>
+    <div className={`ds-card w-full min-w-0 overflow-hidden p-4 sm:p-5 ${hero ? "rounded-[1.375rem]" : ""}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-footnote font-semibold text-supporting">Sample source</span>
+        <span className="text-footnote text-supporting">Click a lesson to rebuild</span>
       </div>
 
-      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-        <input
-          id="demo-link"
-          type="text"
-          readOnly
-          value={selected.url}
-          className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-subheadline text-label sm:flex-1"
-        />
-        <button
-          type="button"
-          onClick={cycleNextSample}
-          disabled={phase === "loading"}
-          className={`inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full border border-divider bg-card px-4 text-subheadline font-semibold text-label transition-[border-color,background-color] duration-150 ${ease} hover:border-input active:bg-hover-fill disabled:opacity-40`}
-        >
-          <RefreshCw aria-hidden="true" strokeWidth={1.75} className="size-4 text-rust" />
-          Try next sample
-        </button>
+      <div
+        aria-label={`Current sample source: ${selected.url}`}
+        className="mt-1.5 flex h-10 min-w-0 items-center gap-2.5 rounded-xl border border-divider bg-control/60 px-3"
+      >
+        <span className="tabular shrink-0 rounded bg-card px-1.5 py-0.5 text-footnote font-semibold text-rust shadow-2xs">
+          {FORMAT_TAG[selected.kind]}
+        </span>
+        <span className="min-w-0 truncate text-subheadline text-label">{selected.url}</span>
       </div>
 
       <fieldset className="mt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <legend className="text-footnote font-semibold text-supporting">Sample lessons</legend>
-          {showGuidedCue && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-rust-wash px-2.5 py-0.5 text-footnote font-semibold text-rust-on-tint">
-              <span>Pick another to watch it build</span>
-              <ArrowDownRight aria-hidden="true" strokeWidth={2} className="anim-nudge-x size-3.5" />
-            </span>
-          )}
-        </div>
-        <div className="mt-2 flex flex-wrap gap-2">
+        <legend className="sr-only">Sample lessons</legend>
+        <div className="flex flex-wrap items-center gap-2">
           {demoSamples.map((s, idx) => {
             const on = selected.id === s.id;
             const invite = showGuidedCue && idx === 1;
-            return (
+            const shortLabel = s.label.replace(/^(YouTube|PDF|Web page) · /, "");
+
+            const chip = (
               <button
                 key={s.id}
                 type="button"
                 aria-pressed={on}
                 disabled={phase === "loading"}
                 onClick={() => run(s)}
-                className={`relative inline-flex h-[2.25rem] items-center gap-1.5 rounded-full px-3 text-footnote font-semibold text-label transition-colors duration-150 after:absolute after:-inset-y-[0.25rem] after:inset-x-0 after:content-[""] disabled:opacity-40 ${
+                className={`relative inline-flex h-[2.25rem] items-center gap-1.5 rounded-full px-3 text-footnote font-semibold text-label transition-colors duration-150 ${ease} after:absolute after:-inset-y-[0.25rem] after:inset-x-0 after:content-[""] disabled:opacity-40 ${
                   on
                     ? "border-[1.5px] border-rust bg-card"
                     : invite
-                      ? "border-[1.5px] border-rust/45 bg-rust-wash/50 hover:border-rust"
+                      ? "border-[1.5px] border-rust bg-rust-wash/45 hover:bg-rust-wash"
                       : "border border-divider bg-card hover:bg-hover-fill"
                 }`}
               >
                 {on ? (
                   <Check aria-hidden="true" strokeWidth={2} className="size-3.5 text-rust" />
                 ) : (
-                  <span className="tabular rounded bg-control px-1.5 py-0.5 text-footnote font-semibold text-supporting">
-                    {FORMAT_TAG[s.kind]}
+                  <span className="tabular text-footnote font-semibold text-supporting">
+                    {FORMAT_TAG[s.kind]} ·
                   </span>
                 )}
-                <span>{s.label.replace(/^(YouTube|PDF|Web page) · /, "")}</span>
-                {invite && (
-                  <ArrowRight aria-hidden="true" strokeWidth={2} className="anim-nudge-x size-3.5 text-rust" />
-                )}
+                <span>{shortLabel}</span>
               </button>
             );
+
+            if (invite) {
+              return (
+                <span key={s.id} className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rust-wash px-2.5 py-1 text-footnote font-semibold text-rust-on-tint"
+                  >
+                    <span>Try this</span>
+                    <ArrowRight strokeWidth={2.25} className="anim-nudge-x size-3.5" />
+                  </span>
+                  {chip}
+                </span>
+              );
+            }
+
+            return chip;
           })}
         </div>
       </fieldset>
@@ -201,31 +192,28 @@ function ResultView({ sample, tab, onTab, runKey }: { sample: Sample; tab: Tab; 
 
   return (
     <div key={runKey} className="animate-[demo-in_200ms_cubic-bezier(0.2,0,0,1)]">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="tablist" aria-label="Study set" className="inline-flex rounded-full bg-control p-1">
-          {TABS.map((t, i) => (
-            <button
-              key={t.id}
-              ref={(el) => {
-                refs.current[t.id] = el;
-              }}
-              role="tab"
-              id={`demo-tab-${t.id}`}
-              aria-selected={tab === t.id}
-              aria-controls={`demo-panel-${t.id}`}
-              tabIndex={tab === t.id ? 0 : -1}
-              type="button"
-              onClick={() => onTab(t.id)}
-              onKeyDown={(e) => onKeyDown(e, i)}
-              className={`min-h-9 rounded-full px-3.5 text-subheadline font-semibold transition-colors duration-150 ${
-                tab === t.id ? "bg-card text-label shadow-card" : "text-supporting hover:text-label"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-        <span className="text-footnote text-supporting">{sample.title}</span>
+      <div role="tablist" aria-label="Study set" className="inline-flex rounded-full bg-control p-1">
+        {TABS.map((t, i) => (
+          <button
+            key={t.id}
+            ref={(el) => {
+              refs.current[t.id] = el;
+            }}
+            role="tab"
+            id={`demo-tab-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-controls={`demo-panel-${t.id}`}
+            tabIndex={tab === t.id ? 0 : -1}
+            type="button"
+            onClick={() => onTab(t.id)}
+            onKeyDown={(e) => onKeyDown(e, i)}
+            className={`min-h-9 rounded-full px-3.5 text-subheadline font-semibold transition-colors duration-150 ${
+              tab === t.id ? "bg-card text-label shadow-card" : "text-supporting hover:text-label"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       <div role="tabpanel" id={`demo-panel-${tab}`} aria-labelledby={`demo-tab-${tab}`} tabIndex={0} className="mt-3.5 rounded-lg">
@@ -239,17 +227,20 @@ function ResultView({ sample, tab, onTab, runKey }: { sample: Sample; tab: Tab; 
 
 function NotesPane({ sample }: { sample: Sample }) {
   return (
-    <ul className="space-y-2">
-      {sample.notes.map(([label, text]) => (
-        <li
-          key={label}
-          className="relative overflow-hidden rounded-xl border border-black/[0.08] bg-paper px-3.5 py-2.5 pl-4 text-subheadline text-on-paper shadow-xs"
-        >
-          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-primary" />
-          <span className="font-semibold text-rust-on-paper">{label}:</span> {text}
-        </li>
-      ))}
-    </ul>
+    <div className="px-0.5 pt-0.5">
+      <h3 className="font-serif text-title3 text-label">{sample.title}</h3>
+      <dl className="mt-2 divide-y divide-divider">
+        {sample.notes.map(([label, text]) => (
+          <div
+            key={label}
+            className="grid gap-0.5 py-2.5 first:pt-2 last:pb-0.5 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:gap-3"
+          >
+            <dt className="text-subheadline font-semibold text-rust">{label}</dt>
+            <dd className="text-subheadline leading-relaxed text-label">{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
