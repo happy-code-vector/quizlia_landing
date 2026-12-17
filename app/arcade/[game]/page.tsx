@@ -35,15 +35,21 @@ export default function ArcadeGamePage() {
   return (
     <GameHost>
       {!bannerHidden && (
-        <div className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-divider bg-[var(--study-top)] px-4 py-1 text-label">
-          <p className="min-w-0 flex-1 text-subheadline">
-            Playing the <strong>{game.name}</strong> demo deck.{" "}
+        <div className="z-30 flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-divider bg-[var(--study-top)] px-4 py-0.5 text-label">
+          <p className="flex min-w-0 flex-1 items-center gap-x-2 text-subheadline">
+            <span className="min-w-0 truncate">
+              <span className="hidden sm:inline">Playing </span>
+              <strong>{game.name}</strong> demo
+              <span className="hidden sm:inline"> deck</span>
+            </span>
+            <span aria-hidden="true" className="text-supporting">·</span>
             <Link
               href="/auth/signup"
               prefetch={false}
-              className="inline-flex min-h-11 items-center font-semibold text-rust-on-tint underline underline-offset-4"
+              className="shrink-0 font-semibold text-rust-on-tint underline underline-offset-4"
             >
-              Play with your notes
+              <span className="sm:hidden">Use your notes</span>
+              <span className="hidden sm:inline">Play with your notes</span>
             </Link>
           </p>
           <button

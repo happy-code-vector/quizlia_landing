@@ -1,7 +1,5 @@
-import type { CSSProperties } from "react";
-import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { ArcadeHeroDemo } from "@/components/app/arcade/ArcadeHeroDemo";
@@ -36,9 +34,8 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
           aria-labelledby="arcade-h"
           className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.02fr)] lg:gap-14"
         >
-          <div className="arcade-reveal max-w-[36rem]" style={{ "--reveal-delay": "0ms" } as CSSProperties}>
-            <p className="inline-flex items-center gap-1.5 rounded-full bg-rust-wash px-3 py-1 text-footnote font-semibold text-rust-on-tint">
-              <Sparkles aria-hidden="true" className="size-3.5" strokeWidth={2} />
+          <div className="max-w-[36rem]">
+            <p className="inline-flex items-center rounded-full bg-rust-wash px-3 py-1 text-footnote font-semibold text-rust-on-tint">
               QuizliAI Arcade
             </p>
             <h1 id="arcade-h" className="mt-4 font-serif text-title text-label md:text-large-title lg:text-display">
@@ -46,7 +43,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
             </h1>
             <p className="mt-4 text-body text-supporting">
               Turn any class notes into five tactile arcade games. Try the 10-second warmup right here, or jump straight
-              into a full round—no signup and no install needed.
+              into a full round — no signup and no install needed.
             </p>
             <div className="mt-7 flex flex-col items-start gap-3 sm:flex-row">
               <Link href="/arcade/match" className="btn-primary h-12 px-7">
@@ -94,8 +91,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
               return (
                 <li
                   key={game.slug}
-                  className={`arcade-reveal flex ${spanClass}`}
-                  style={{ "--reveal-delay": `${60 + idx * 55}ms` } as CSSProperties}
+                  className={`flex ${spanClass}`}
                 >
                   <Link
                     href={`/arcade/${game.slug}`}
@@ -105,11 +101,11 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
 
                     <div className="flex flex-1 flex-col gap-1.5 px-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-semibold text-supporting">
+                        <span className="rounded-full bg-secondary px-2.5 py-0.5 text-footnote font-semibold text-supporting">
                           {meta.mode}
                         </span>
                         {meta.badge && (
-                          <span className="rounded-full bg-rust-wash px-2.5 py-0.5 text-[11px] font-semibold text-rust">
+                          <span className="rounded-full bg-rust-wash px-2.5 py-0.5 text-footnote font-semibold text-rust">
                             {meta.badge}
                           </span>
                         )}
@@ -130,7 +126,7 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
                           className="size-4 transition-transform duration-200 group-hover:translate-x-1"
                         />
                       </span>
-                      <span className="text-[12px] font-medium text-supporting">
+                      <span className="text-footnote font-medium text-supporting">
                         Instant play
                       </span>
                     </div>
@@ -141,34 +137,26 @@ export function PublicArcade({ games }: { games: typeof GAMES }) {
           </ul>
         </section>
 
-        {/* Warm paper callout strip with bear mascot */}
+        {/* Warm paper callout strip (index-card rule; zero resting bear chrome per CLAUDE.md) */}
         <section
           aria-labelledby="own-notes-h"
-          className="mt-14 overflow-hidden rounded-2xl border border-black/[0.08] bg-paper p-6 text-on-paper shadow-[var(--card-shadow)] sm:p-8 dark:border-white/[0.10]"
+          className="relative mt-14 overflow-hidden rounded-[1.375rem] border border-divider bg-paper p-6 pl-8 text-on-paper shadow-[var(--card-shadow)] sm:p-8 sm:pl-10"
         >
+          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-primary" />
           <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
-            <div className="flex items-center gap-4 sm:gap-5">
-              <Image
-                src="/mascot/quizliai_mascot_wave.webp"
-                alt="QuizliAI bear waving"
-                width={76}
-                height={76}
-                className="size-16 shrink-0 object-contain sm:size-[76px]"
-              />
-              <div>
-                <h2 id="own-notes-h" className="font-serif text-title2 text-on-paper">
-                  Want to play with your actual test notes?
-                </h2>
-                <p className="mt-1 max-w-[34rem] text-subheadline text-on-paper-supporting">
-                  Paste a YouTube lecture, PDF chapter, or worksheet photo. QuizliAI builds your flashcards and unlocks
-                  all five arcade modes automatically.
-                </p>
-              </div>
+            <div>
+              <h2 id="own-notes-h" className="text-title2 font-semibold text-on-paper">
+                Want to play with your actual test notes?
+              </h2>
+              <p className="mt-1 max-w-[36rem] text-subheadline text-on-paper-supporting">
+                Paste a YouTube lecture, PDF chapter, or worksheet photo. QuizliAI builds your flashcards and unlocks
+                all five arcade modes automatically.
+              </p>
             </div>
             <Link
               href="/auth/signup"
               prefetch={false}
-              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-on-paper px-6 text-subheadline font-semibold text-paper transition-transform hover:scale-[1.02] active:scale-[0.98]"
+              className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full bg-primary px-6 text-headline text-primary-foreground transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:bg-primary-hover active:scale-[0.98]"
             >
               Build a free deck
               <ArrowRight aria-hidden="true" strokeWidth={2} className="size-4" />

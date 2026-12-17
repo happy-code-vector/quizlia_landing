@@ -4,6 +4,7 @@ import Image from "next/image"
 const links = [
   { href: "/#how-it-works", label: "How it works" },
   { href: "/#demo", label: "Try it" },
+  { href: "/arcade", label: "Arcade" },
   { href: "/#faq", label: "FAQ" },
   { href: "/#about", label: "About" },
 ]

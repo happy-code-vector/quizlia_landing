@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { ChevronDown } from "lucide-react"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { JsonLd } from "@/components/study/JsonLd"
@@ -94,28 +95,37 @@ export default function YoutubeToNotesPage() {
         </div>
 
         <h2 className="mt-12 text-title2 font-semibold text-label">How it works</h2>
-        <ol className="mt-4 space-y-3">
+        <ol className="mt-4 divide-y divide-divider border-y border-divider">
           {[
             ["Paste a link", "Copy the address of any YouTube video that has captions."],
             ["Wait a moment", "QuizliAI reads the transcript and writes the notes, flashcards and quiz."],
             ["Study", "Flip the flashcards, take the quiz, and review the questions you missed."],
           ].map(([t, d], i) => (
-            <li key={t} className="ds-card flex gap-4 px-5 py-4">
-              <span aria-hidden="true" className="text-title3 font-semibold text-rust">{i + 1}</span>
+            <li key={t} className="flex items-baseline gap-4 py-5">
+              <span aria-hidden="true" className="tabular text-title3 font-semibold text-rust-on-tint">
+                0{i + 1}
+              </span>
               <span>
                 <span className="block text-headline text-label">{t}</span>
-                <span className="block text-callout text-supporting">{d}</span>
+                <span className="mt-1 block text-callout text-supporting">{d}</span>
               </span>
             </li>
           ))}
         </ol>
 
         <h2 className="mt-12 text-title2 font-semibold text-label">Questions</h2>
-        <div className="mt-4 space-y-3">
+        <div className="mt-4 divide-y divide-divider border-y border-divider">
           {faqs.map((f) => (
-            <details key={f.q} className="ds-card">
-              <summary className="flex min-h-14 cursor-pointer items-center rounded-2xl px-5 py-4 text-headline text-label">{f.q}</summary>
-              <p className="px-5 pb-5 text-callout text-supporting">{f.a}</p>
+            <details key={f.q} className="group">
+              <summary className="flex min-h-14 list-none items-center justify-between gap-4 py-4 text-left text-headline text-label transition-colors duration-150 hover:text-rust-on-tint [&::-webkit-details-marker]:hidden">
+                <span>{f.q}</span>
+                <ChevronDown
+                  aria-hidden="true"
+                  strokeWidth={1.75}
+                  className="size-5 shrink-0 text-supporting transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)] group-open:rotate-180"
+                />
+              </summary>
+              <p className="pb-5 pr-8 text-callout text-supporting">{f.a}</p>
             </details>
           ))}
         </div>

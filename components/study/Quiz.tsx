@@ -18,7 +18,7 @@ function result(right: number, total: number) {
   if (right >= total - 1) {
     return { head: `${right} out of ${total}. So close.`, body: "Look at the one you missed, then try again.", bear: "think" }
   }
-  return { head: `${right} out of ${total}. Seems like you need more help.`, body: "Look at what you missed, then try again.", bear: "think" }
+  return { head: `${right} out of ${total}. Worth another look.`, body: "Look at what you missed, then try again.", bear: "think" }
 }
 
 // Pick an option, see the result and the reason. When every question is answered, a card shows the score and a matching call to action.

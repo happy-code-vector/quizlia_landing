@@ -15,11 +15,11 @@ export const GAME_ICONS: Record<GameSlug, LucideIcon> = {
 };
 
 const GAME_ICON_STYLES: Record<GameSlug, string> = {
-  match: "bg-[#F4EFE4] text-rust border-rust/20 dark:bg-rust/20 dark:border-rust/30",
-  memory: "bg-[#EEF3EC] text-chart-3 border-chart-3/20 dark:bg-chart-3/20 dark:border-chart-3/30",
-  run: "bg-[#E6EFF8] text-chart-2 border-chart-2/20 dark:bg-chart-2/20 dark:border-chart-2/30",
-  snake: "bg-[#F6EFE2] text-chart-4 border-chart-4/25 dark:bg-chart-4/20 dark:border-chart-4/30",
-  truefalse: "bg-[#F3EBE4] text-rust border-rust/20 dark:bg-rust/20 dark:border-rust/30",
+  match: "bg-[var(--arcade-wash-match)] text-rust border-rust/20 dark:border-rust/30",
+  memory: "bg-[var(--arcade-wash-memory)] text-chart-3 border-chart-3/20 dark:border-chart-3/30",
+  run: "bg-[var(--arcade-wash-run)] text-chart-2 border-chart-2/20 dark:border-chart-2/30",
+  snake: "bg-[var(--arcade-wash-snake)] text-chart-4 border-chart-4/25 dark:border-chart-4/30",
+  truefalse: "bg-[var(--arcade-wash-match)] text-rust border-rust/20 dark:border-rust/30",
 };
 
 export function GameIcon({ slug, size = "md" }: { slug: GameSlug; size?: "md" | "lg" }) {

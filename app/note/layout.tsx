@@ -55,7 +55,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
   return (
     <>
       <RouteFocus />
-      <AppPromoQRCard />
+      {!pathname?.startsWith("/note/play/") && <AppPromoQRCard />}
       {children}
     </>
   );

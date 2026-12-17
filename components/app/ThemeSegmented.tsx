@@ -11,7 +11,7 @@ const OPTIONS = [
 ] as const;
 
 /** W-8.2: three-option appearance control. Selection pairs fill with a weight change and aria-checked. */
-export function ThemeSegmented({ labelledBy }: { labelledBy?: string }) {
+export function ThemeSegmented({ labelledBy, ariaLabel }: { labelledBy?: string; ariaLabel?: string }) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -21,6 +21,7 @@ export function ThemeSegmented({ labelledBy }: { labelledBy?: string }) {
     <div
       role="radiogroup"
       aria-labelledby={labelledBy}
+      aria-label={labelledBy ? undefined : ariaLabel}
       className="flex w-full rounded-full bg-control p-1 gap-1 sm:inline-flex sm:w-auto"
       onKeyDown={(e) => {
         if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;

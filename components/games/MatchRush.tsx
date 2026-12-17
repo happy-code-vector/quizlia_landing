@@ -1,9 +1,17 @@
 "use client";
 
-import React, { useEffect, useReducer, useRef, useState } from "react";
-import { closeGame, hapticFeedback, postResult } from "@/lib/games/bridge";
+import React, { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { closeGame, hapticFeedback, postResult, requestExplain, requestQuiz } from "@/lib/games/bridge";
 import { initAudio, playMatch, playMiss, playTap } from "@/lib/games/sound";
 import type { Flashcard, MatchRushResult, StudyDeck } from "@/lib/games/types";
+import { cardFrontText } from "@/components/games/MemoryFlip";
+import EmptyState from "@/components/games/ui/EmptyState";
+import GameBar from "@/components/games/ui/GameBar";
+import { CheckIcon, CrossIcon } from "@/components/games/ui/Icons";
+import MissSheet from "@/components/games/ui/MissSheet";
+import Results from "@/components/games/ui/Results";
+import Scene from "@/components/games/ui/Scene";
+import { needsHyphens } from "@/components/games/ui/useGameEnv";
 
 export type RoundBoard = {
   cards: Flashcard[];
@@ -326,557 +334,277 @@ export function matchRushReducer(
   }
 }
 
-function useCountUp(target: number, active: boolean, durationMs = 600): number {
-  const [value, setValue] = useState(0);
+/** Definition slips hold three lines in the wider right column. */
+export const SLIP_MAX = 68;
+const PHRASE_BREAKS = [",", ";", " and ", " that ", " which ", " where ", " by ", " using ", " via ", " to ", " in order "];
 
-  useEffect(() => {
-    // setState only inside rAF callbacks, never synchronously in the effect body.
-    if (!active) {
-      const resetId = window.requestAnimationFrame(() => setValue(0));
-      return () => window.cancelAnimationFrame(resetId);
+const WEAK_END = new Set(["the", "of", "and", "a", "an", "to", "for", "that", "in", "by", "or", "with", "most", "into", "is", "are", "where", "which", "its", "from", "on", "at", "as"]);
+
+/**
+ * Slip text: the definition's first complete phrase, so the slip reads as a written label, not a
+ * cut-off line. Ends at the first phrase break past 28 characters (list commas and an Oxford
+ * ", and" do not count); with no break in reach, ends at the last strong word that fits. No ellipsis.
+ */
+export function slipText(definition: string): string {
+  const t = definition.trim().replace(/\s+/g, " ");
+  const first = t.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? t;
+  const sentence = first.replace(/[.!?]$/, "");
+  if (sentence.length <= SLIP_MAX) return sentence;
+  const cuts: number[] = [];
+  for (const b of PHRASE_BREAKS) {
+    for (let i = sentence.indexOf(b, 28); i !== -1 && i <= SLIP_MAX; i = sentence.indexOf(b, i + 1)) {
+      const after = sentence.slice(i + 1, i + 26);
+      const before = sentence.slice(Math.max(0, i - 2), i);
+      if (b === "," && /,| and /.test(after)) continue;   // a comma inside a list
+      if (b === " and " && before.endsWith(",")) continue; // the Oxford ", and"
+      cuts.push(i);
     }
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || target === 0) {
-      const settleId = window.requestAnimationFrame(() => setValue(target));
-      return () => window.cancelAnimationFrame(settleId);
-    }
+  }
+  if (cuts.length > 0) return sentence.slice(0, Math.min(...cuts)).replace(/[\s,;:]+$/, "");
+  const words = sentence.slice(0, SLIP_MAX + 1).split(" ");
+  words.pop();
+  while (words.length > 3 && WEAK_END.has(words[words.length - 1]!.toLowerCase())) words.pop();
+  return words.join(" ").replace(/[\s,;:]+$/, "");
+}
 
-    let rafId = 0;
-    const start = performance.now();
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / durationMs);
-      setValue(Math.round(target * progress));
-      if (progress < 1) {
-        rafId = window.requestAnimationFrame(step);
-      }
-    };
-    rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [target, active, durationMs]);
+// Small fixed tilts so the slips read as paper laid by hand, not a table of cells.
+const TILTS = [-0.5, 0.4, -0.3, 0.5, -0.4, 0.3];
 
-  return active ? value : 0;
+type PendingMiss = { answerId: string; pickId: string };
+
+/** One line under the bar: what to do next, or what just happened. */
+function promptFor(
+  state: MatchRushState,
+  lastMatchedTerm: string | null,
+  cardById: (id: string) => Flashcard | undefined
+): React.ReactNode {
+  const total = state.rounds.length;
+  if (state.selected) {
+    const card = cardById(state.selected.cardId);
+    return state.selected.side === "term"
+      ? <>Now tap what <strong className="mr-prompt__term">{card?.term ?? "it"}</strong> means.</>
+      : "Now tap the term this defines.";
+  }
+  if (state.clearedIds.length === 0 && state.roundIndex > 0) {
+    return `Round ${state.roundIndex + 1} of ${total}. New cards on the table.`;
+  }
+  if (lastMatchedTerm) return `Matched ${lastMatchedTerm}. Pick the next pair.`;
+  return "Tap a term, then the definition it matches.";
 }
 
 export default function MatchRush({ deck }: { deck: StudyDeck }) {
-  const [state, dispatch] = useReducer(
-    matchRushReducer,
-    deck,
-    createInitialState
-  );
+  const [state, dispatch] = useReducer(matchRushReducer, deck, createInitialState);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [justMatchedId, setJustMatchedId] = useState<string | null>(null);
-  const [streak, setStreak] = useState(0);
-  const [feedbackBanner, setFeedbackBanner] = useState<
-    "match" | "miss" | null
-  >(null);
-  const boardRef = useRef<HTMLDivElement | null>(null);
+  const [lastMatchedTerm, setLastMatchedTerm] = useState<string | null>(null);
+  const [pendingMiss, setPendingMiss] = useState<PendingMiss | null>(null);
+  const postedRef = useRef(false);
+  const selectedRef = useRef<Selection | null>(null);
+  // Which side the player committed to first decides which card is "the answer" on the sheet.
+  const firstSideRef = useRef<"term" | "definition">("term");
+  const [firstSide, setFirstSide] = useState<"term" | "definition">("term");
 
+  useLayoutEffect(() => {
+    selectedRef.current = state.selected;
+  }, [state.selected]);
+
+  const allCards = state.rounds.flatMap((r) => r.cards);
+  const cardById = (id: string) => allCards.find((c) => c.id === id);
+
+  // A wrong pair shows its x for 700ms, then the miss sheet explains it.
   useEffect(() => {
-    if (state.status !== "playing" || state.startedAt === null) {
-      return;
-    }
-    const interval = window.setInterval(() => {
-      dispatch({ type: "start", now: Date.now() });
-    }, 250);
-    return () => window.clearInterval(interval);
-  }, [state.status, state.startedAt]);
-
-  useEffect(() => {
-    if (state.mismatchedPair === null) {
-      return;
-    }
-
+    const mm = state.mismatchedPair;
+    if (!mm) return;
     const timer = window.setTimeout(() => {
       dispatch({ type: "resolve" });
-      setFeedbackBanner(null);
-    }, 420);
+      setPendingMiss(firstSideRef.current === "definition"
+        ? { answerId: mm.definitionId, pickId: mm.termId }
+        : { answerId: mm.termId, pickId: mm.definitionId });
+    }, 700);
     return () => window.clearTimeout(timer);
   }, [state.mismatchedPair]);
 
+  // A right pair shows its check for 450ms, then dims into the table.
   useEffect(() => {
-    if (!justMatchedId) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setJustMatchedId(null);
-      setFeedbackBanner((prev) => (prev === "match" ? null : prev));
-    }, 240);
+    if (!justMatchedId) return;
+    const timer = window.setTimeout(() => setJustMatchedId(null), 450);
     return () => window.clearTimeout(timer);
   }, [justMatchedId]);
 
   useEffect(() => {
-    if (!state.roundNoticeVisible) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      dispatch({ type: "resolve" });
-    }, 800);
-    return () => window.clearTimeout(timer);
+    if (!state.roundNoticeVisible) return;
+    dispatch({ type: "resolve" });
   }, [state.roundNoticeVisible, state.roundIndex]);
 
   const currentRound = state.rounds[state.roundIndex];
   useEffect(() => {
-    if (state.status !== "playing" || !currentRound) {
-      return;
-    }
-    if (
-      currentRound.cards.length > 0 &&
-      state.clearedIds.length === currentRound.cards.length
-    ) {
-      const delay = justMatchedId ? 220 : 0;
+    if (state.status !== "playing" || !currentRound || justMatchedId) return;
+    if (currentRound.cards.length > 0 && state.clearedIds.length === currentRound.cards.length) {
       const timer = window.setTimeout(() => {
-        if (state.roundIndex + 1 < state.rounds.length) {
-          dispatch({ type: "nextRound" });
-        } else {
-          dispatch({ type: "finish", now: Date.now() });
-        }
-      }, delay);
+        if (state.roundIndex + 1 < state.rounds.length) dispatch({ type: "nextRound" });
+        else dispatch({ type: "finish", now: Date.now() });
+      }, 250);
       return () => window.clearTimeout(timer);
     }
-  }, [
-    state.status,
-    state.clearedIds.length,
-    state.roundIndex,
-    state.rounds.length,
-    currentRound,
-    justMatchedId,
-  ]);
+  }, [state.status, state.clearedIds.length, state.roundIndex, state.rounds.length, currentRound, justMatchedId]);
 
-  const handleTileTap = (side: "term" | "definition", cardId: string) => {
-    if (
-      state.status !== "playing" ||
-      state.mismatchedPair !== null ||
-      state.clearedIds.includes(cardId)
-    ) {
-      return;
-    }
-
+  const handleTap = (side: "term" | "definition", cardId: string) => {
+    if (state.status !== "playing" || pendingMiss || state.mismatchedPair || justMatchedId) return;
+    if (state.clearedIds.includes(cardId)) return;
     initAudio();
-    // Click handler, not render: the purity rule misreads it. Timestamp feeds the reducer unchanged.
-    // eslint-disable-next-line react-hooks/purity
     const now = Date.now();
-    if (state.startedAt === null) {
-      dispatch({ type: "start", now });
-    }
-
-    if (state.selected === null || state.selected.side === side) {
+    if (state.startedAt === null) dispatch({ type: "start", now });
+    const sel = selectedRef.current;
+    if (sel && sel.side === side && sel.cardId === cardId) return;
+    if (sel === null || sel.side === side) {
       hapticFeedback("light");
       playTap(soundEnabled);
-    } else if (state.selected.cardId === cardId) {
+    } else if (sel.cardId === cardId) {
       hapticFeedback("success");
       playMatch(soundEnabled);
       setJustMatchedId(cardId);
-      setStreak((prev) => prev + 1);
-      setFeedbackBanner("match");
+      setLastMatchedTerm(cardById(cardId)?.term ?? null);
     } else {
       hapticFeedback("warning");
       playMiss(soundEnabled);
-      setStreak(0);
-      setFeedbackBanner("miss");
+      firstSideRef.current = sel.side;
+      setFirstSide(sel.side);
     }
-
     dispatch({ type: "select", side, cardId, now });
   };
-
-  const isFinished = state.status === "finished";
-  const finishedResult = isFinished ? buildMatchRushResult(state) : null;
-  const animatedPairs = useCountUp(
-    finishedResult?.totalPairs ?? 0,
-    isFinished
-  );
-  const animatedMisses = useCountUp(finishedResult?.misses ?? 0, isFinished);
-  const animatedDurationMs = useCountUp(
-    finishedResult?.durationMs ?? 0,
-    isFinished
-  );
-
   if (state.status === "empty") {
+    return <EmptyState minCards={4} onDone={closeGame} />;
+  }
+
+  if (state.status === "finished") {
+    const result = buildMatchRushResult(state);
+    const sendResultOnce = () => {
+      if (postedRef.current) return;
+      postedRef.current = true;
+      postResult(result);
+    };
+    const reviewCards = allCards.filter((c) => result.reviewCardIds.includes(c.id));
     return (
-      <main className="min-h-dvh bg-[var(--game-bg)] text-[var(--game-text)] font-[system-ui,-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif] px-4 py-6 flex flex-col justify-between">
-        <div className="max-w-lg mx-auto w-full pt-12 text-center">
-          <h1 className="text-[17px] font-semibold">
-            Add at least 4 flashcards to play
-          </h1>
-        </div>
-        <div className="max-w-lg mx-auto w-full pb-4">
-          <button
-            type="button"
-            onClick={closeGame}
-            className="w-full h-12 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] text-[15px] font-semibold"
-          >
-            Done
-          </button>
-        </div>
-      </main>
+      <Results
+        firstTry={result.perCard.filter((c) => c.matchedCleanly).length}
+        total={result.totalPairs}
+        anyMiss={result.misses > 0}
+        reviewCards={reviewCards}
+        onQuiz={(cardIds) => {
+          hapticFeedback("light");
+          sendResultOnce();
+          requestQuiz(cardIds);
+        }}
+        onPlayAgain={() => {
+          initAudio();
+          hapticFeedback("light");
+          playTap(soundEnabled);
+          postedRef.current = false;
+          setPendingMiss(null);
+          setJustMatchedId(null);
+          setLastMatchedTerm(null);
+          dispatch({ type: "reset", deck });
+        }}
+        onDone={() => {
+          hapticFeedback("light");
+          sendResultOnce();
+          closeGame();
+        }}
+      />
     );
   }
 
-  if (state.status === "finished" && finishedResult) {
-    const allUsedCards = state.rounds.flatMap((round) => round.cards);
-    const reviewCards = allUsedCards.filter((card) =>
-      finishedResult.reviewCardIds.includes(card.id)
-    );
-    const headingText =
-      finishedResult.accuracy >= 0.8 ? "Nice work" : "All matched";
+  const totalPairs = allCards.length;
+  const done = state.rounds.slice(0, state.roundIndex).reduce((n, r) => n + r.cards.length, 0)
+    + state.clearedIds.filter((id) => id !== justMatchedId).length;
+  const matchedOnBoard = state.clearedIds.length;
 
+  const tileState = (side: "term" | "definition", id: string): "idle" | "up" | "hit" | "miss" | "matched" => {
+    if (justMatchedId === id) return "hit";
+    if (state.clearedIds.includes(id)) return "matched";
+    const mm = state.mismatchedPair;
+    if (mm && (side === "term" ? mm.termId : mm.definitionId) === id) return "miss";
+    if (state.selected?.side === side && state.selected.cardId === id) return "up";
+    return "idle";
+  };
+
+  const renderTile = (side: "term" | "definition", card: Flashcard, row: number) => {
+    const st = tileState(side, card.id);
+    // The x goes on the piece the player just tapped, the second of the pair.
+    const showMiss = st === "miss" && firstSide !== side;
+    const text = side === "term" ? card.term : slipText(card.definition);
+    const label = `${side === "term" ? card.term : card.definition}${st === "matched" ? ", matched" : ""}`;
     return (
-      <main className="min-h-dvh bg-[var(--game-bg)] text-[var(--game-text)] font-[system-ui,-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif] px-4 py-6">
-        <div className="max-w-2xl mx-auto w-full flex flex-col gap-6 game-anim-deal">
-          {/* Decorative 96px mascot: celebrate when the heading says Nice work (accuracy 0.8+), think otherwise. */}
-          {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size decorative art; next/image adds nothing here */}
-          <img
-            src={
-              finishedResult.accuracy >= 0.8
-                ? "/mascot/quizliai_mascot_celebrate.webp"
-                : "/mascot/quizliai_mascot_think.webp"
-            }
-            alt=""
-            className="h-24 w-auto object-contain self-start"
-          />
-
-          <h1
-            aria-live="polite"
-            className="text-2xl font-semibold tracking-tight"
-          >
-            {headingText}
-          </h1>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3">
-              <div className="text-[13px] text-[var(--game-text-muted)]">
-                Pairs
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">
-                {animatedPairs}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3">
-              <div className="text-[13px] text-[var(--game-text-muted)]">
-                Misses
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">
-                {animatedMisses}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3">
-              <div className="text-[13px] text-[var(--game-text-muted)]">
-                Time
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">
-                {formatTimer(animatedDurationMs)}
-              </div>
-            </div>
-          </div>
-
-          {reviewCards.length > 0 ? (
-            <section className="flex flex-col gap-3">
-              <h2 className="text-[17px] font-semibold">Worth another look</h2>
-              <div className="flex flex-col gap-2.5">
-                {reviewCards.map((card) => (
-                  <div
-                    key={card.id}
-                    className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3.5 flex flex-col gap-1"
-                  >
-                    <div className="text-[15px] font-semibold">{card.term}</div>
-                    <div className="text-[15px] font-normal text-[var(--game-text-muted)]">
-                      {card.definition}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                initAudio();
-                hapticFeedback("light");
-                playTap(soundEnabled);
-                setStreak(0);
-                setJustMatchedId(null);
-                setFeedbackBanner(null);
-                dispatch({ type: "reset", deck });
-              }}
-              className="h-12 rounded-full border border-[var(--game-accent)] bg-[var(--game-card)] text-[var(--game-accent-text)] text-[15px] font-semibold motion-safe:active:scale-[0.98]"
-            >
-              Play again
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                initAudio();
-                hapticFeedback("light");
-                playTap(soundEnabled);
-                postResult(finishedResult);
-                closeGame();
-              }}
-              className="h-12 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] text-[15px] font-semibold motion-safe:active:scale-[0.98]"
-            >
-              Done
-            </button>
-          </div>
-        </div>
-      </main>
+      <button
+        key={`${side}-${card.id}`}
+        type="button"
+        className={`qg-paper mr-tile mr-tile--${side === "term" ? "term" : "def"}`}
+        data-state={showMiss || st !== "miss" ? st : "up"}
+        style={{ ["--tilt" as string]: `${TILTS[(row + (side === "term" ? 0 : 3)) % TILTS.length]}deg` }}
+        aria-label={label}
+        aria-pressed={st === "up"}
+        aria-disabled={st === "matched" || undefined}
+        onClick={() => handleTap(side, card.id)}
+        lang="en"
+      >
+        <span className={side === "term" ? `mr-tile__term${needsHyphens(text) ? " qg-hyphen" : ""}` : "mr-tile__def"}>{text}</span>
+        {st === "hit" ? <span className="mf-badge mf-badge--hit" aria-hidden="true"><CheckIcon /></span> : null}
+        {showMiss ? <span className="mf-badge mf-badge--miss" aria-hidden="true"><CrossIcon /></span> : null}
+      </button>
     );
-  }
-
-  const totalRounds = state.rounds.length;
-  const roundLabel = `Round ${state.roundIndex + 1} of ${totalRounds}`;
-  const totalPairsCount = state.rounds.reduce(
-    (sum, r) => sum + r.cards.length,
-    0
-  );
-  const completedInPrevRounds = state.rounds
-    .slice(0, state.roundIndex)
-    .reduce((sum, r) => sum + r.cards.length, 0);
-  const matchedSoFar = completedInPrevRounds + state.clearedIds.length;
-  const progressPct =
-    totalPairsCount > 0
-      ? Math.round((matchedSoFar / totalPairsCount) * 100)
-      : 0;
+  };
 
   return (
-    <main className="min-h-dvh bg-[var(--game-bg)] text-[var(--game-text)] font-[system-ui,-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif] px-3.5 py-2">
-      <div className="max-w-4xl mx-auto w-full flex flex-col gap-2">
-        <header className="grid grid-cols-3 items-center gap-2 min-h-[32px]">
-          <h1 className="truncate text-[14px] font-semibold">
-            <span className="sr-only">Match Rush: </span>{state.deck.title}
-          </h1>
-          <div
-            data-round-banner={state.roundNoticeVisible ? "true" : "false"}
-            className={`text-center text-[13px] whitespace-nowrap ${
-              state.roundNoticeVisible
-                ? "font-semibold text-[var(--game-accent-text)] game-anim-pop"
-                : "text-[var(--game-text-muted)]"
-            }`}
-          >
-            {roundLabel}
-          </div>
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              aria-label={soundEnabled ? "Mute sound" : "Unmute sound"}
-              aria-pressed={soundEnabled}
-              onClick={() => {
-                initAudio();
-                setSoundEnabled((prev) => !prev);
-              }}
-              className="min-h-[30px] px-2.5 rounded-full border border-[var(--game-border)] bg-[var(--game-card)] text-[var(--game-text)] text-[12px] font-semibold"
-            >
-              {soundEnabled ? "Sound On" : "Muted"}
-            </button>
-            <div className="text-right text-[14px] font-semibold tabular-nums">
-              {formatTimer(state.elapsedMs)}
-            </div>
-          </div>
-        </header>
+    <div className="qg-root qg-root--scene" lang="en">
+      <Scene />
+      <div className="qg-stage" inert={pendingMiss ? true : undefined}>
+        <GameBar
+          title="Match Rush"
+          position={`${done} of ${totalPairs} pairs`}
+          progress={totalPairs > 0 ? done / totalPairs : 0}
+          soundOn={soundEnabled}
+          onToggleSound={() => setSoundEnabled((v) => !v)}
+          onClose={closeGame}
+        />
 
-        <div
-          role="progressbar"
-          aria-label="Progress"
-          aria-valuenow={progressPct}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          className="h-1 w-full rounded-full bg-[var(--game-border)] overflow-hidden"
-        >
-          <div
-            style={{ width: `${progressPct}%` }}
-            className="h-full bg-[var(--game-accent)] motion-safe:transition-[width] motion-safe:duration-300"
-          />
-        </div>
-
-        {/* Live Right / Wrong / Feedback Scoreboard Bar */}
-        <div
-          aria-live="polite"
-          className="flex items-center justify-between gap-2 text-[12px]"
-        >
-          <div className="flex items-center gap-1.5">
-            <div
-              key={`right-${matchedSoFar}`}
-              data-testid="counter-right"
-              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--game-card)] border tabular-nums font-semibold ${
-                matchedSoFar > 0
-                  ? "border-[var(--game-accent)] text-[var(--game-accent-text)] game-anim-bump"
-                  : "border-[var(--game-border)] text-[var(--game-text)]"
-              }`}
-            >
-              <span aria-hidden="true">✓</span>
-              <span>Right</span>
-              <span>{matchedSoFar}</span>
-            </div>
-
-            <div
-              key={`wrong-${state.misses}`}
-              data-testid="counter-wrong"
-              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--game-card)] border tabular-nums font-semibold ${
-                state.misses > 0
-                  ? "border-[var(--game-miss)] text-[var(--game-text)] game-anim-shake"
-                  : "border-[var(--game-border)] text-[var(--game-text-muted)]"
-              }`}
-            >
-              <span aria-hidden="true">✗</span>
-              <span>Wrong</span>
-              <span>{state.misses}</span>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end min-h-[24px]">
-            {feedbackBanner === "miss" || state.mismatchedPair !== null ? (
-              <span
-                key={`miss-pill-${state.misses}`}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--game-card)] border border-[var(--game-miss)] text-[var(--game-text-muted)] text-[12px] font-semibold game-anim-shake"
-              >
-                ✗ Not a match
-              </span>
-            ) : feedbackBanner === "match" ? (
-              <span
-                key={`match-pill-${matchedSoFar}`}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] text-[12px] font-semibold game-anim-pop"
-              >
-                {streak >= 2 ? `✓ Streak ×${streak}!` : "✓ +1 Match!"}
-              </span>
-            ) : streak >= 2 ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--game-card)] border border-[var(--game-accent)] text-[var(--game-accent-text)] text-[12px] font-semibold">
-                Streak ×{streak}
-              </span>
-            ) : (
-              <span className="text-[12px] text-[var(--game-text-muted)]">
-                {state.selected
-                  ? "Now tap its match"
-                  : `${totalPairsCount - matchedSoFar} left`}
-              </span>
-            )}
+        <div className="mf-prompt-row">
+          <div className="qg-paper mf-prompt" aria-live="polite">
+            <span className="qg-paper__rule" aria-hidden="true" />
+            <span>{promptFor(state, lastMatchedTerm, cardById)}</span>
           </div>
         </div>
 
         {currentRound ? (
           <div
-            ref={boardRef}
+            className="mr-board"
             key={`round-${state.roundIndex}`}
-            className="grid grid-cols-2 gap-2 items-stretch"
+            role="group"
+            aria-label={`Round ${state.roundIndex + 1} of ${state.rounds.length}, ${matchedOnBoard} of ${currentRound.cards.length} matched`}
+            style={{ ["--rows" as string]: String(currentRound.cards.length) }}
           >
-            {currentRound.terms.map((termCard, rowIdx) => {
-              const defCard = currentRound.definitions[rowIdx]!;
-
-              const isTermCleared = state.clearedIds.includes(termCard.id);
-              const isTermCelebrating = justMatchedId === termCard.id;
-              const isTermSelected =
-                state.selected?.side === "term" &&
-                state.selected.cardId === termCard.id;
-              const isTermMismatched =
-                state.mismatchedPair?.termId === termCard.id;
-
-              let termSurfaceClass =
-                "border border-[var(--game-border)] bg-[var(--game-card)] text-[var(--game-text)]";
-              if (isTermCelebrating) {
-                termSurfaceClass =
-                  "border-2 border-[var(--game-accent)] bg-[var(--game-accent)] text-[var(--game-on-accent)] game-anim-pop";
-              } else if (isTermSelected) {
-                termSurfaceClass =
-                  "border-2 border-[var(--game-accent)] bg-[color-mix(in_srgb,var(--game-accent)_10%,var(--game-card))] text-[var(--game-text)] motion-safe:scale-[1.02]";
-              } else if (isTermMismatched) {
-                termSurfaceClass =
-                  "border-2 border-[var(--game-miss)] bg-[color-mix(in_srgb,var(--game-miss)_16%,var(--game-card))] text-[var(--game-text)] game-anim-shake";
-              }
-
-              const termVisibilityClass =
-                isTermCleared && !isTermCelebrating
-                  ? "opacity-0 motion-safe:scale-90 pointer-events-none motion-safe:transition-[transform,opacity] motion-safe:duration-200"
-                  : "game-anim-deal motion-safe:transition-[transform,opacity,border-color,background-color] motion-safe:duration-200 motion-safe:active:scale-[0.97]";
-
-              const isDefCleared = state.clearedIds.includes(defCard.id);
-              const isDefCelebrating = justMatchedId === defCard.id;
-              const isDefSelected =
-                state.selected?.side === "definition" &&
-                state.selected.cardId === defCard.id;
-              const isDefMismatched =
-                state.mismatchedPair?.definitionId === defCard.id;
-
-              let defSurfaceClass =
-                "border border-[var(--game-border)] bg-[var(--game-card)] text-[var(--game-text)]";
-              if (isDefCelebrating) {
-                defSurfaceClass =
-                  "border-2 border-[var(--game-accent)] bg-[var(--game-accent)] text-[var(--game-on-accent)] game-anim-pop";
-              } else if (isDefSelected) {
-                defSurfaceClass =
-                  "border-2 border-[var(--game-accent)] bg-[color-mix(in_srgb,var(--game-accent)_10%,var(--game-card))] text-[var(--game-text)] motion-safe:scale-[1.02]";
-              } else if (isDefMismatched) {
-                defSurfaceClass =
-                  "border-2 border-[var(--game-miss)] bg-[color-mix(in_srgb,var(--game-miss)_16%,var(--game-card))] text-[var(--game-text)] game-anim-shake";
-              }
-
-              const defVisibilityClass =
-                isDefCleared && !isDefCelebrating
-                  ? "opacity-0 motion-safe:scale-90 pointer-events-none motion-safe:transition-[transform,opacity] motion-safe:duration-200"
-                  : "game-anim-deal motion-safe:transition-[transform,opacity,border-color,background-color] motion-safe:duration-200 motion-safe:active:scale-[0.97]";
-
-              return (
-                <React.Fragment key={`row-${termCard.id}-${defCard.id}`}>
-                  <button
-                    type="button"
-                    data-side="term"
-                    data-card-id={termCard.id}
-                    aria-pressed={isTermSelected}
-                    aria-disabled={isTermCleared}
-                    style={{ animationDelay: `${rowIdx * 30}ms` }}
-                    onClick={() => handleTileTap("term", termCard.id)}
-                    className={`w-full h-full min-h-[54px] rounded-2xl px-3 py-2 text-left text-[14px] font-semibold leading-snug break-words flex items-center justify-between gap-2 ${termSurfaceClass} ${termVisibilityClass}`}
-                  >
-                    <span>{termCard.term}</span>
-                    {isTermCelebrating ? (
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 text-[13px] font-bold"
-                      >
-                        ✓
-                      </span>
-                    ) : isTermMismatched ? (
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 text-[13px] font-bold text-[var(--game-miss)]"
-                      >
-                        ✗
-                      </span>
-                    ) : null}
-                  </button>
-
-                  <button
-                    type="button"
-                    data-side="definition"
-                    data-card-id={defCard.id}
-                    aria-pressed={isDefSelected}
-                    aria-disabled={isDefCleared}
-                    style={{ animationDelay: `${rowIdx * 30 + 15}ms` }}
-                    onClick={() => handleTileTap("definition", defCard.id)}
-                    className={`w-full h-full min-h-[54px] rounded-2xl px-3 py-2 text-left text-[13px] font-normal leading-snug break-words flex items-center justify-between gap-2 ${defSurfaceClass} ${defVisibilityClass}`}
-                  >
-                    <span>{truncateDefinition(defCard.definition)}</span>
-                    {isDefCelebrating ? (
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 text-[13px] font-bold"
-                      >
-                        ✓
-                      </span>
-                    ) : isDefMismatched ? (
-                      <span
-                        aria-hidden="true"
-                        className="shrink-0 text-[13px] font-bold text-[var(--game-miss)]"
-                      >
-                        ✗
-                      </span>
-                    ) : null}
-                  </button>
-                </React.Fragment>
-              );
-            })}
+            {/* One grid row per pair of slips, so a term card and the slip beside it share a height. */}
+            {currentRound.terms.map((c, i) => [
+              renderTile("term", c, i),
+              renderTile("definition", currentRound.definitions[i]!, i),
+            ])}
           </div>
         ) : null}
       </div>
-    </main>
+
+      {pendingMiss ? (() => {
+        const answer = cardById(pendingMiss.answerId)!;
+        const pick = cardById(pendingMiss.pickId)!;
+        return (
+          <MissSheet
+            answerLabel={answer.term}
+            pickLabel={pick.term}
+            answerCard={answer}
+            pickCard={pick}
+            onExplainMore={requestExplain}
+            onContinue={() => setPendingMiss(null)}
+          />
+        );
+      })() : null}
+    </div>
   );
 }

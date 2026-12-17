@@ -1,6 +1,5 @@
 "use client";
 
-import type { CSSProperties } from "react";
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronRight } from "lucide-react";
@@ -52,13 +51,12 @@ export function ArcadeView({ topics, profileId }: ArcadeViewProps) {
             return (
               <li
                 key={g.slug}
-                className={`arcade-reveal group ds-card flex flex-col gap-4 overflow-hidden p-4 transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-[var(--card-shadow-raised)] sm:p-5 dark:hover:border-white/20 ${spanClass}`}
-                style={{ "--reveal-delay": `${idx * 50}ms` } as CSSProperties}
+                className={`group ds-card flex flex-col gap-4 overflow-hidden p-4 transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-[var(--card-shadow-raised)] sm:p-5 dark:hover:border-white/20 ${spanClass}`}
               >
                 <GameScenePreview slug={g.slug} featured={isFeatured} />
 
                 <div className="flex flex-1 flex-col gap-1.5 px-0.5">
-                  <span className="self-start rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-semibold text-supporting">
+                  <span className="self-start rounded-full bg-secondary px-2.5 py-0.5 text-footnote font-semibold text-supporting">
                     {meta.mode}
                   </span>
                   <h2 className="mt-0.5 text-title3 font-semibold">{g.name}</h2>

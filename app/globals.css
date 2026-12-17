@@ -86,6 +86,22 @@
   --chart-5: #5A5A60;
   --radius: 0.75rem;
 
+  /* Arcade preview stages (tokenized paper & study washes, light) */
+  --arcade-ruled-bg: #F4EFE4;
+  --arcade-ruled-line: rgb(47 111 168 / 0.11);
+  --arcade-dot-bg: #EEF3EC;
+  --arcade-dot-mark: rgb(46 125 79 / 0.18);
+  --arcade-grid-bg: #F5F1E8;
+  --arcade-grid-line: rgb(184 88 24 / 0.09);
+  --arcade-track-bg: linear-gradient(180deg, #E2EEF9 0%, #EEF4EA 62%, #E8E0D0 62%, #DDD2BE 100%);
+  --arcade-hill-far: rgb(201 223 199 / 0.75);
+  --arcade-hill-near: rgb(183 212 182 / 0.70);
+  --arcade-deck-bg: radial-gradient(circle at 50% 30%, #FAF4E8 0%, #EDE5D5 100%);
+  --arcade-wash-match: #F4EFE4;
+  --arcade-wash-memory: #EEF3EC;
+  --arcade-wash-run: #E6EFF8;
+  --arcade-wash-snake: #F6EFE2;
+
   /* Type (W-6.1) */
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: ui-serif, var(--nf-serif), Georgia, serif;
@@ -133,6 +149,22 @@
   --chart-3: #4FB57A;
   --chart-4: #C9A43A;
   --chart-5: #AEAEB2;
+
+  /* Arcade preview stages (tokenized dark slate & study washes) */
+  --arcade-ruled-bg: #24211D;
+  --arcade-ruled-line: rgb(255 255 255 / 0.06);
+  --arcade-dot-bg: #1A2420;
+  --arcade-dot-mark: rgb(255 255 255 / 0.10);
+  --arcade-grid-bg: #231F1B;
+  --arcade-grid-line: rgb(255 255 255 / 0.06);
+  --arcade-track-bg: linear-gradient(180deg, #192634 0%, #1D2B24 62%, #2B251F 62%, #211C18 100%);
+  --arcade-hill-far: rgb(34 57 46 / 0.85);
+  --arcade-hill-near: rgb(26 45 36 / 0.90);
+  --arcade-deck-bg: radial-gradient(circle at 50% 30%, #2B2620 0%, #1E1B18 100%);
+  --arcade-wash-match: rgb(208 112 46 / 0.20);
+  --arcade-wash-memory: rgb(79 181 122 / 0.20);
+  --arcade-wash-run: rgb(94 159 214 / 0.20);
+  --arcade-wash-snake: rgb(201 164 58 / 0.20);
 }
 
 @theme inline {
@@ -468,66 +500,37 @@
 
 /* Arcade lobby: tactile notebook surfaces, 3D card flip, and restrained motion (respects W-9.8). */
 .arcade-ruled-stage {
-  background-color: #F4EFE4;
+  background-color: var(--arcade-ruled-bg);
   background-image:
     repeating-linear-gradient(
       to bottom,
       transparent 0,
       transparent 23px,
-      rgb(47 111 168 / 0.11) 23px,
-      rgb(47 111 168 / 0.11) 24px
-    );
-}
-.dark .arcade-ruled-stage {
-  background-color: #24211D;
-  background-image:
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0,
-      transparent 23px,
-      rgb(255 255 255 / 0.06) 23px,
-      rgb(255 255 255 / 0.06) 24px
+      var(--arcade-ruled-line) 23px,
+      var(--arcade-ruled-line) 24px
     );
 }
 
 .arcade-dot-stage {
-  background-color: #EEF3EC;
-  background-image: radial-gradient(rgb(46 125 79 / 0.18) 1px, transparent 1px);
-  background-size: 16px 16px;
-}
-.dark .arcade-dot-stage {
-  background-color: #1A2420;
-  background-image: radial-gradient(rgb(255 255 255 / 0.10) 1px, transparent 1px);
+  background-color: var(--arcade-dot-bg);
+  background-image: radial-gradient(var(--arcade-dot-mark) 1px, transparent 1px);
   background-size: 16px 16px;
 }
 
 .arcade-grid-stage {
-  background-color: #F5F1E8;
+  background-color: var(--arcade-grid-bg);
   background-image:
-    linear-gradient(to right, rgb(184 88 24 / 0.09) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(184 88 24 / 0.09) 1px, transparent 1px);
-  background-size: 20px 20px;
-}
-.dark .arcade-grid-stage {
-  background-color: #231F1B;
-  background-image:
-    linear-gradient(to right, rgb(255 255 255 / 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+    linear-gradient(to right, var(--arcade-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--arcade-grid-line) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 
 .arcade-track-stage {
-  background: linear-gradient(180deg, #E2EEF9 0%, #EEF4EA 62%, #E8E0D0 62%, #DDD2BE 100%);
-}
-.dark .arcade-track-stage {
-  background: linear-gradient(180deg, #192634 0%, #1D2B24 62%, #2B251F 62%, #211C18 100%);
+  background: var(--arcade-track-bg);
 }
 
 .arcade-deck-stage {
-  background: radial-gradient(circle at 50% 30%, #FAF4E8 0%, #EDE5D5 100%);
-}
-.dark .arcade-deck-stage {
-  background: radial-gradient(circle at 50% 30%, #2B2620 0%, #1E1B18 100%);
+  background: var(--arcade-deck-bg);
 }
 
 .arcade-flip-perspective {
@@ -553,29 +556,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes arcade-card-in {
-    from {
-      opacity: 0;
-      transform: translateY(14px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-  .arcade-reveal {
-    animation: arcade-card-in 480ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-    animation-delay: var(--reveal-delay, 0ms);
-  }
-
-  @keyframes arcade-float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-4px); }
-  }
-  .arcade-float {
-    animation: arcade-float 3.8s ease-in-out infinite;
-  }
-
   @keyframes arcade-dash {
     from { stroke-dashoffset: 0; }
     to { stroke-dashoffset: -28; }

@@ -1,5 +1,6 @@
 import Link from "next/link"
 import Image from "next/image"
+import { ThemeSegmented } from "@/components/app/ThemeSegmented"
 import { APP_STORE_URL } from "@/lib/constants"
 import { SUPPORT_EMAIL } from "@/lib/support"
 
@@ -36,6 +37,8 @@ export function SiteFooter() {
 
         <Column title="Product">
           <li><Link href="/#how-it-works" className={linkClass}>How it works</Link></li>
+          <li><Link href="/arcade" prefetch={false} className={linkClass}>Arcade</Link></li>
+          <li><Link href="/study" prefetch={false} className={linkClass}>Free study sets</Link></li>
           <li><Link href="/note/pricing" prefetch={false} className={linkClass}>Pricing</Link></li>
           <li><Link href="/note" prefetch={false} className={linkClass}>Continue on web</Link></li>
           <li>
@@ -63,9 +66,12 @@ export function SiteFooter() {
           </li>
         </Column>
       </div>
-      <p className="mx-auto w-full max-w-[75rem] border-t border-divider px-4 py-6 text-footnote text-supporting md:px-6 lg:px-8">
-        © {new Date().getFullYear()} QuizliAI
-      </p>
+      <div className="mx-auto flex w-full max-w-[75rem] flex-col gap-4 border-t border-divider px-4 py-6 sm:flex-row sm:items-center sm:justify-between md:px-6 lg:px-8">
+        <p className="text-footnote text-supporting">
+          © {new Date().getFullYear()} QuizliAI
+        </p>
+        <ThemeSegmented ariaLabel="Appearance" />
+      </div>
     </footer>
   )
 }

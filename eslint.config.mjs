@@ -2,7 +2,7 @@ import coreWebVitals from "eslint-config-next/core-web-vitals";
 
 const eslintConfig = [
   {
-    ignores: [".next/**", "out/**", "next-env.d.ts"],
+    ignores: [".next/**", "out/**", "next-env.d.ts", ".claude-worktrees/**"],
   },
   ...coreWebVitals,
   {

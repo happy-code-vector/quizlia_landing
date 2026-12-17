@@ -2,10 +2,11 @@ import type { Metadata } from "next"
 import Image from "next/image"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ChevronDown, ChevronRight } from "lucide-react"
+import { ChevronRight } from "lucide-react"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { Quiz } from "@/components/study/Quiz"
+import { StudyFlashcards } from "@/components/study/StudyFlashcards"
 import { VideoEmbed } from "@/components/study/VideoEmbed"
 import { JsonLd } from "@/components/study/JsonLd"
 import { DownloadRail } from "@/components/study/DownloadRail"
@@ -97,17 +98,9 @@ export default async function StudyPageRoute({ params }: Props) {
           </figure>
         )}
 
-        <h2 className="mt-10 text-title3 font-semibold text-label">3 flashcards</h2>
-        <div className="mt-3 space-y-3">
-          {page.flashcards.map((c) => (
-            <details key={c.q} className="ds-card group">
-              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-5 py-4 text-headline text-label [&::-webkit-details-marker]:hidden">
-                {c.q}
-                <ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-supporting transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)] group-open:rotate-180" />
-              </summary>
-              <p className="px-5 pb-5 text-callout text-supporting">{c.a}</p>
-            </details>
-          ))}
+        <h2 className="mt-10 text-title3 font-semibold text-label">{page.flashcards.length} flashcards</h2>
+        <div className="mt-3">
+          <StudyFlashcards cards={page.flashcards} />
         </div>
 
         <h2 className="mt-10 text-title3 font-semibold text-label">3 quiz questions</h2>
@@ -118,10 +111,10 @@ export default async function StudyPageRoute({ params }: Props) {
         <section aria-labelledby="keep-h" className="mt-12">
           <h2 id="keep-h" className="text-title2 font-semibold text-label">Keep studying</h2>
           <p className="mt-1 text-callout text-supporting">More free sets to try next.</p>
-          <ul className="mt-4 space-y-3">
+          <ul className="ds-card mt-4 divide-y divide-divider overflow-hidden">
             {related.map((p) => (
               <li key={p.slug}>
-                <Link href={`/study/${p.slug}`} prefetch={false} className="ds-card ds-card-link flex min-h-14 items-center justify-between gap-3 px-5 py-4">
+                <Link href={`/study/${p.slug}`} prefetch={false} className="flex min-h-14 items-center justify-between gap-3 px-5 py-4 transition-colors duration-150 hover:bg-hover-fill">
                   <span className="flex min-w-0 items-center gap-3">
                     {p.video && (
                       <Image

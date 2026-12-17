@@ -1,13 +1,25 @@
 "use client";
 
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { closeGame, hapticFeedback, postResult } from "@/lib/games/bridge";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { closeGame, hapticFeedback, postResult, requestExplain, requestQuiz } from "@/lib/games/bridge";
 import { initAudio, playMatch, playMiss, playTap } from "@/lib/games/sound";
 import type { Flashcard, StudyDeck, TrueFalseResult } from "@/lib/games/types";
+import EmptyState from "@/components/games/ui/EmptyState";
+import GameBar from "@/components/games/ui/GameBar";
+import { CheckIcon, CrossIcon } from "@/components/games/ui/Icons";
+import MissSheet from "@/components/games/ui/MissSheet";
+import Results from "@/components/games/ui/Results";
+import Scene from "@/components/games/ui/Scene";
+import { needsHyphens, useReducedMotion } from "@/components/games/ui/useGameEnv";
 
 const ROUND_DURATION_MS = 60_000;
-const WRONG_HOLD_MS = 1400;
-const SLIDE_OUT_MS = 180;
+/** A right answer shows its check, then the card slides to the side it was sent to. */
+const HIT_HOLD_MS = 380;
+const SLIDE_OUT_MS = 200;
+/** A wrong answer shows its x this long before the sheet explains it. The clock is stopped. */
+const MISS_HOLD_MS = 700;
+const SWIPE_COMMIT_PX = 90;
+const MIN_CARDS = 4;
 
 export type StatementPrompt = {
   card: Flashcard;
@@ -20,766 +32,390 @@ export function createNextStatement(
   previousCardId: string | null,
   rng: () => number = Math.random
 ): StatementPrompt {
-  const candidates =
-    cards.length > 1
-      ? cards.filter((c) => c.id !== previousCardId)
-      : [...cards];
-  const cardIndex = Math.floor(rng() * candidates.length);
-  const card = candidates[cardIndex] ?? cards[0]!;
+  const candidates = cards.length > 1 ? cards.filter((c) => c.id !== previousCardId) : [...cards];
+  const card = candidates[Math.floor(rng() * candidates.length)] ?? cards[0]!;
 
   const isTrue = rng() < 0.5;
-  if (isTrue) {
-    return {
-      card,
-      shownDefinition: card.definition,
-      isTrue: true,
-    };
-  }
+  if (isTrue) return { card, shownDefinition: card.definition, isTrue: true };
 
-  const otherCards = cards.filter((c) => c.id !== card.id);
-  const distractorIndex = Math.floor(rng() * otherCards.length);
-  const distractor = otherCards[distractorIndex] ?? card;
-
+  // A "false" statement must show a definition that really differs from the card's own.
+  const own = card.definition.trim().toLowerCase();
+  const others = cards.filter((c) => c.id !== card.id && c.definition.trim().toLowerCase() !== own);
+  const distractor = others[Math.floor(rng() * others.length)] ?? card;
   return {
     card,
     shownDefinition: distractor.definition,
-    isTrue: distractor.id === card.id,
+    isTrue: distractor.definition.trim().toLowerCase() === own,
   };
 }
 
-function useCountUp(target: number, active: boolean, durationMs = 600): number {
-  const [value, setValue] = useState(0);
+type Stats = Record<string, { shown: number; correct: number }>;
 
-  useEffect(() => {
-    // setState only inside rAF callbacks, never synchronously in the effect body.
-    if (!active) {
-      const resetId = window.requestAnimationFrame(() => setValue(0));
-      return () => window.cancelAnimationFrame(resetId);
-    }
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || target === 0) {
-      const settleId = window.requestAnimationFrame(() => setValue(target));
-      return () => window.cancelAnimationFrame(settleId);
-    }
-
-    let rafId = 0;
-    const start = performance.now();
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / durationMs);
-      setValue(Math.round(target * progress));
-      if (progress < 1) {
-        rafId = window.requestAnimationFrame(step);
-      }
-    };
-    rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [target, active, durationMs]);
-
-  return active ? value : 0;
+export function buildTrueFalseResult(
+  deck: StudyDeck,
+  stats: Stats,
+  totalStatements: number,
+  correct: number,
+  startMs: number,
+  endMs: number
+): TrueFalseResult {
+  const perCard = deck.cards
+    .map((card) => {
+      const st = stats[card.id];
+      if (!st || st.shown === 0) return null;
+      return { cardId: card.id, shown: st.shown, correct: st.correct };
+    })
+    .filter((x): x is { cardId: string; shown: number; correct: number } => x !== null);
+  return {
+    gameId: "true_false",
+    noteId: deck.noteId,
+    profileId: deck.profileId,
+    startedAt: new Date(startMs).toISOString(),
+    finishedAt: new Date(endMs).toISOString(),
+    durationMs: Math.max(0, endMs - startMs),
+    totalStatements,
+    correct,
+    accuracy: totalStatements > 0 ? Math.round((correct / totalStatements) * 100) / 100 : 0,
+    perCard,
+    reviewCardIds: perCard.filter((p) => p.shown > p.correct).map((p) => p.cardId),
+  };
 }
 
+type Feedback = { kind: "hit" | "miss"; choice: boolean } | null;
+type PendingMiss = { statement: StatementPrompt; choice: boolean };
+
 export default function TrueFalseSprint({ deck }: { deck: StudyDeck }) {
-  const isTooSmall = deck.cards.length < 4;
+  const tooSmall = deck.cards.length < MIN_CARDS;
+  const reduced = useReducedMotion();
 
   const [phase, setPhase] = useState<"ready" | "playing" | "finished">("ready");
   const [statement, setStatement] = useState<StatementPrompt | null>(() =>
-    isTooSmall ? null : createNextStatement(deck.cards, null)
+    tooSmall ? null : createNextStatement(deck.cards, null)
   );
   const [statementKey, setStatementKey] = useState(0);
-  const [remainingMs, setRemainingMs] = useState<number>(ROUND_DURATION_MS);
-  const [isPaused, setIsPaused] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [elapsed, setElapsed] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [slide, setSlide] = useState<"left" | "right" | null>(null);
+  const [drag, setDrag] = useState(0);
+  const [pendingMiss, setPendingMiss] = useState<PendingMiss | null>(null);
+  const [total, setTotal] = useState(0);
+  const [correct, setCorrect] = useState(0);
+  const [stats, setStats] = useState<Stats>({});
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [finishedAt, setFinishedAt] = useState<number | null>(null);
 
-  const [wrongFeedbackCard, setWrongFeedbackCard] = useState<Flashcard | null>(
-    null
-  );
-  const [lastChoice, setLastChoice] = useState<boolean | null>(null);
-  const [streak, setStreak] = useState(0);
-  const [slideDirection, setSlideDirection] = useState<"left" | "right" | null>(
-    null
-  );
-  const [dragOffsetX, setDragOffsetX] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-
-  const [totalStatements, setTotalStatements] = useState(0);
-  const [correctCount, setCorrectCount] = useState(0);
-  const [perCardStats, setPerCardStats] = useState<
-    Record<string, { shown: number; correct: number }>
-  >({});
-  const [startedAtMs, setStartedAtMs] = useState<number | null>(null);
-  const [finishedAtMs, setFinishedAtMs] = useState<number | null>(null);
-
-  const phaseRef = useRef(phase);
-  const isPausedRef = useRef(isPaused);
-  const soundEnabledRef = useRef(soundEnabled);
+  const elapsedRef = useRef(0);
   const statementRef = useRef(statement);
   const lockedRef = useRef(false);
-  const dragStartXRef = useRef<number | null>(null);
-  const feedbackTimerRef = useRef<number | null>(null);
+  const holdRef = useRef(false);    // a wrong answer is showing its x or being explained
+  const dragStartRef = useRef<number | null>(null);
+  const postedRef = useRef(false);
+  const soundRef = useRef(soundOn);
+  const reducedRef = useRef(reduced);
+  const running = phase === "playing" && !paused && !pendingMiss;
+  const runningRef = useRef(running);
 
-  // Mirror latest state into refs after commit so timers and listeners read current values.
   useLayoutEffect(() => {
-    phaseRef.current = phase;
-    isPausedRef.current = isPaused;
-    soundEnabledRef.current = soundEnabled;
     statementRef.current = statement;
+    soundRef.current = soundOn;
+    reducedRef.current = reduced;
+    runningRef.current = running;
   });
 
-  // Clear pending feedback timer on unmount
-  useEffect(() => {
-    return () => {
-      if (feedbackTimerRef.current !== null) {
-        window.clearTimeout(feedbackTimerRef.current);
-      }
-    };
+  const finish = useCallback(() => {
+    lockedRef.current = true;
+    setFinishedAt(Date.now());
+    setPhase("finished");
   }, []);
 
-  // 60-second countdown clock (continues running during 1.4s wrong answer display, freezes on pause)
+  // The round clock. It stops while paused, while a wrong answer shows its x, and while the
+  // sheet explains it, so a miss never costs the player time.
   useEffect(() => {
-    if (phase !== "playing" || isPaused) {
+    if (phase !== "playing") return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(100, now - last);
+      last = now;
+      if (runningRef.current && !holdRef.current) {
+        elapsedRef.current = Math.min(ROUND_DURATION_MS, elapsedRef.current + dt);
+        setElapsed(elapsedRef.current);
+        if (elapsedRef.current >= ROUND_DURATION_MS) {
+          finish();
+          return;
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [finish, phase]);
+
+  const nextStatement = useCallback((prevId: string) => {
+    if (elapsedRef.current >= ROUND_DURATION_MS) return;
+    const next = createNextStatement(deck.cards, prevId);
+    statementRef.current = next;
+    setStatement(next);
+    setStatementKey((k) => k + 1);
+    setFeedback(null);
+    setSlide(null);
+    setDrag(0);
+    lockedRef.current = false;
+  }, [deck.cards]);
+
+  const answer = useCallback((choice: boolean) => {
+    const current = statementRef.current;
+    if (!runningRef.current || lockedRef.current || !current) return;
+    initAudio();
+    lockedRef.current = true;
+    setDrag(0);
+    dragStartRef.current = null;
+    const right = choice === current.isTrue;
+    setTotal((n) => n + 1);
+    if (right) setCorrect((n) => n + 1);
+    setStats((prev) => {
+      const s = prev[current.card.id] ?? { shown: 0, correct: 0 };
+      return { ...prev, [current.card.id]: { shown: s.shown + 1, correct: s.correct + (right ? 1 : 0) } };
+    });
+    if (right) {
+      hapticFeedback("success");
+      playMatch(soundRef.current);
+      setFeedback({ kind: "hit", choice });
+      if (reducedRef.current) {
+        window.setTimeout(() => nextStatement(current.card.id), 250);
+      } else {
+        window.setTimeout(() => setSlide(choice ? "right" : "left"), HIT_HOLD_MS);
+        window.setTimeout(() => nextStatement(current.card.id), HIT_HOLD_MS + SLIDE_OUT_MS);
+      }
       return;
     }
+    hapticFeedback("warning");
+    playMiss(soundRef.current);
+    holdRef.current = true;
+    setFeedback({ kind: "miss", choice });
+    window.setTimeout(() => setPendingMiss({ statement: current, choice }), MISS_HOLD_MS);
+  }, [nextStatement]);
 
-    let lastTick = performance.now();
-    const interval = window.setInterval(() => {
-      const now = performance.now();
-      const dt = Math.max(0, now - lastTick);
-      lastTick = now;
+  const handleMissContinue = useCallback(() => {
+    if (!pendingMiss) return;
+    const cardId = pendingMiss.statement.card.id;
+    setPendingMiss(null);
+    holdRef.current = false;
+    nextStatement(cardId);
+  }, [nextStatement, pendingMiss]);
 
-      setRemainingMs((prev) => {
-        const next = prev - dt;
-        if (next <= 0) {
-          if (feedbackTimerRef.current !== null) {
-            window.clearTimeout(feedbackTimerRef.current);
-            feedbackTimerRef.current = null;
-          }
-          lockedRef.current = false;
-          setWrongFeedbackCard(null);
-          setLastChoice(null);
-          setSlideDirection(null);
-          setFinishedAtMs(Date.now());
-          setPhase("finished");
-          return 0;
-        }
-        return next;
-      });
-    }, 50);
-
-    return () => window.clearInterval(interval);
-  }, [phase, isPaused]);
-
-  const loadFollowingStatement = useCallback(
-    (prevCardId: string | null) => {
-      const next = createNextStatement(deck.cards, prevCardId);
-      statementRef.current = next;
-      setStatement(next);
-      setStatementKey((prev) => prev + 1);
-      setWrongFeedbackCard(null);
-      setLastChoice(null);
-      setSlideDirection(null);
-      setDragOffsetX(0);
-      lockedRef.current = false;
-    },
-    [deck.cards]
-  );
-
-  const submitAnswer = useCallback(
-    (choiceIsTrue: boolean) => {
-      if (
-        phaseRef.current !== "playing" ||
-        isPausedRef.current ||
-        lockedRef.current ||
-        !statementRef.current
-      ) {
-        return;
-      }
-
-      initAudio();
-      lockedRef.current = true;
-      setDragOffsetX(0);
-      setIsDragging(false);
-      setLastChoice(choiceIsTrue);
-
-      const current = statementRef.current;
-      const isCorrect = choiceIsTrue === current.isTrue;
-
-      setTotalStatements((prev) => prev + 1);
-      if (isCorrect) {
-        setCorrectCount((prev) => prev + 1);
-        setStreak((prev) => prev + 1);
-      } else {
-        setStreak(0);
-      }
-      setPerCardStats((prev) => {
-        const existing = prev[current.card.id] ?? { shown: 0, correct: 0 };
-        return {
-          ...prev,
-          [current.card.id]: {
-            shown: existing.shown + 1,
-            correct: existing.correct + (isCorrect ? 1 : 0),
-          },
-        };
-      });
-
-      if (isCorrect) {
-        hapticFeedback("success");
-        playMatch(soundEnabledRef.current);
-
-        const reduced =
-          typeof window !== "undefined" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-        if (reduced) {
-          loadFollowingStatement(current.card.id);
-        } else {
-          setSlideDirection(choiceIsTrue ? "right" : "left");
-          feedbackTimerRef.current = window.setTimeout(() => {
-            feedbackTimerRef.current = null;
-            loadFollowingStatement(current.card.id);
-          }, SLIDE_OUT_MS);
-        }
-      } else {
-        hapticFeedback("warning");
-        playMiss(soundEnabledRef.current);
-        setWrongFeedbackCard(current.card);
-
-        feedbackTimerRef.current = window.setTimeout(() => {
-          feedbackTimerRef.current = null;
-          loadFollowingStatement(current.card.id);
-        }, WRONG_HOLD_MS);
-      }
-    },
-    [loadFollowingStatement]
-  );
-
-  // Desktop keyboard controls: ArrowLeft/F -> False, ArrowRight/T -> True
-  useEffect(() => {
-    if (isTooSmall || phase !== "playing") return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isPausedRef.current || lockedRef.current) return;
-      if (e.key === "ArrowLeft" || e.key === "f" || e.key === "F") {
-        e.preventDefault();
-        submitAnswer(false);
-      } else if (e.key === "ArrowRight" || e.key === "t" || e.key === "T") {
-        e.preventDefault();
-        submitAnswer(true);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isTooSmall, phase, submitAnswer]);
-
-  const handleStartRound = () => {
+  const start = () => {
     initAudio();
     hapticFeedback("light");
-    playTap(soundEnabled);
-
+    playTap(soundOn);
     const first = createNextStatement(deck.cards, null);
     statementRef.current = first;
+    elapsedRef.current = 0;
     lockedRef.current = false;
-
+    holdRef.current = false;
+    postedRef.current = false;
     setStatement(first);
-    setStatementKey((prev) => prev + 1);
-    setRemainingMs(ROUND_DURATION_MS);
-    setIsPaused(false);
-    setWrongFeedbackCard(null);
-    setLastChoice(null);
-    setStreak(0);
-    setSlideDirection(null);
-    setDragOffsetX(0);
-    setTotalStatements(0);
-    setCorrectCount(0);
-    setPerCardStats({});
-    setStartedAtMs(Date.now());
-    setFinishedAtMs(null);
+    setStatementKey((k) => k + 1);
+    setElapsed(0);
+    setPaused(false);
+    setFeedback(null);
+    setSlide(null);
+    setDrag(0);
+    setPendingMiss(null);
+    setTotal(0);
+    setCorrect(0);
+    setStats({});
+    setStartedAt(Date.now());
+    setFinishedAt(null);
     setPhase("playing");
   };
 
-  const isFinished = phase === "finished";
-  const resultPayload: TrueFalseResult | null = isFinished
-    ? (() => {
-        // Both are set before phase flips to finished; the fallbacks only keep types total.
-        const endMs = finishedAtMs ?? startedAtMs ?? 0;
-        const startMs = startedAtMs ?? endMs - ROUND_DURATION_MS;
-        const durationMs = Math.max(0, endMs - startMs);
-        const accuracy =
-          totalStatements > 0
-            ? Math.round((correctCount / totalStatements) * 100) / 100
-            : 0;
+  // Keyboard: Left or F answers False, Right or T answers True; Space or P pauses.
+  useEffect(() => {
+    if (tooSmall || phase !== "playing") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (pendingMiss) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      const k = e.key;
+      if ((k === " " && target?.tagName !== "BUTTON") || k === "p" || k === "P") {
+        e.preventDefault();
+        setPaused((v) => !v);
+        return;
+      }
+      if (paused) {
+        if (k === "Escape") { e.preventDefault(); setPaused(false); }
+        return;
+      }
+      if (k === "ArrowLeft" || k === "f" || k === "F") {
+        e.preventDefault();
+        answer(false);
+      } else if (k === "ArrowRight" || k === "t" || k === "T") {
+        e.preventDefault();
+        answer(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [answer, paused, pendingMiss, phase, tooSmall]);
 
-        const perCard = deck.cards
-          .map((card) => {
-            const st = perCardStats[card.id];
-            if (!st || st.shown === 0) return null;
-            return {
-              cardId: card.id,
-              shown: st.shown,
-              correct: st.correct,
-            };
-          })
-          .filter(
-            (
-              item
-            ): item is { cardId: string; shown: number; correct: number } =>
-              item !== null
-          );
+  if (tooSmall) return <EmptyState minCards={MIN_CARDS} onDone={closeGame} />;
 
-        const reviewCardIds = perCard
-          .filter((item) => item.shown > item.correct)
-          .map((item) => item.cardId);
-
-        return {
-          gameId: "true_false",
-          noteId: deck.noteId,
-          profileId: deck.profileId,
-          startedAt: new Date(startMs).toISOString(),
-          finishedAt: new Date(endMs).toISOString(),
-          durationMs,
-          totalStatements,
-          correct: correctCount,
-          accuracy,
-          perCard,
-          reviewCardIds,
-        };
-      })()
-    : null;
-
-  const animatedStatements = useCountUp(
-    resultPayload?.totalStatements ?? 0,
-    isFinished
-  );
-  const animatedCorrect = useCountUp(resultPayload?.correct ?? 0, isFinished);
-  const animatedAccuracyPct = useCountUp(
-    Math.round((resultPayload?.accuracy ?? 0) * 100),
-    isFinished
-  );
-
-  if (isTooSmall) {
+  if (phase === "finished") {
+    const startMs = startedAt ?? Date.now() - ROUND_DURATION_MS;
+    const result = buildTrueFalseResult(deck, stats, total, correct, startMs, finishedAt ?? Date.now());
+    const sendOnce = () => {
+      if (postedRef.current) return;
+      postedRef.current = true;
+      postResult(result);
+    };
+    const none = result.totalStatements === 0;
     return (
-      <main className="min-h-dvh bg-[var(--game-bg)] text-[var(--game-text)] font-[system-ui,-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif] px-4 py-6 flex flex-col justify-between">
-        <div className="max-w-lg mx-auto w-full pt-12 text-center">
-          <h1 className="text-[17px] font-semibold">
-            Add at least 4 flashcards to play
-          </h1>
-        </div>
-        <div className="max-w-lg mx-auto w-full pb-4">
-          <button
-            type="button"
-            onClick={closeGame}
-            className="w-full h-12 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] text-[15px] font-semibold"
-          >
-            Done
-          </button>
-        </div>
-      </main>
+      <Results
+        firstTry={result.correct}
+        total={result.totalStatements}
+        anyMiss={result.correct < result.totalStatements}
+        scoreSuffix="right"
+        headline={none ? "Time's up" : undefined}
+        sub={none ? "No cards answered this round." : undefined}
+        reviewCards={deck.cards.filter((c) => result.reviewCardIds.includes(c.id))}
+        onQuiz={(ids) => { hapticFeedback("light"); sendOnce(); requestQuiz(ids); }}
+        onPlayAgain={start}
+        onDone={() => { hapticFeedback("light"); sendOnce(); closeGame(); }}
+      />
     );
   }
 
-  if (isFinished && resultPayload) {
-    const reviewCards = deck.cards.filter((c) =>
-      resultPayload.reviewCardIds.includes(c.id)
-    );
-    const titleText =
-      resultPayload.accuracy >= 0.8 ? "Nice work" : "Time's up";
-
-    return (
-      <main className="min-h-dvh bg-[var(--game-bg)] text-[var(--game-text)] font-[system-ui,-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif] px-4 py-6">
-        <div className="max-w-2xl mx-auto w-full flex flex-col gap-6 game-anim-deal">
-          {/* Decorative 96px mascot: celebrate when the heading says Nice work (accuracy 0.8+), think otherwise. */}
-          {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size decorative art; next/image adds nothing here */}
-          <img
-            src={
-              resultPayload.accuracy >= 0.8
-                ? "/mascot/quizliai_mascot_celebrate.webp"
-                : "/mascot/quizliai_mascot_think.webp"
-            }
-            alt=""
-            className="h-24 w-auto object-contain self-start"
-          />
-
-          <h1
-            aria-live="polite"
-            className="text-2xl font-semibold tracking-tight"
-          >
-            {titleText}
-          </h1>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3">
-              <div className="text-[13px] text-[var(--game-text-muted)]">
-                Statements
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">
-                {animatedStatements}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3">
-              <div className="text-[13px] text-[var(--game-text-muted)]">
-                Correct
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">
-                {animatedCorrect}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3">
-              <div className="text-[13px] text-[var(--game-text-muted)]">
-                Accuracy
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">
-                {animatedAccuracyPct}%
-              </div>
-            </div>
-          </div>
-
-          {reviewCards.length > 0 ? (
-            <section className="flex flex-col gap-3">
-              <h2 className="text-[17px] font-semibold">Worth another look</h2>
-              <div className="flex flex-col gap-2.5">
-                {reviewCards.map((card) => (
-                  <div
-                    key={card.id}
-                    className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3.5 flex flex-col gap-1"
-                  >
-                    <div className="text-[15px] font-semibold">{card.term}</div>
-                    <div className="text-[15px] font-normal text-[var(--game-text-muted)]">
-                      {card.definition}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <button
-              type="button"
-              onClick={handleStartRound}
-              className="h-14 rounded-full border border-[var(--game-accent)] bg-[var(--game-card)] text-[var(--game-accent-text)] text-[15px] font-semibold motion-safe:active:scale-[0.98]"
-            >
-              Play again
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                initAudio();
-                hapticFeedback("light");
-                playTap(soundEnabled);
-                postResult(resultPayload);
-                closeGame();
-              }}
-              className="h-14 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] text-[15px] font-semibold motion-safe:active:scale-[0.98]"
-            >
-              Done
-            </button>
-          </div>
-        </div>
-      </main>
-    );
-  }
-
-  const secondsLeft = Math.max(0, Math.ceil(remainingMs / 1000));
-  const isFinalTenSeconds = phase === "playing" && secondsLeft <= 10;
-  const drainPct = Math.max(
-    0,
-    Math.min(100, (remainingMs / ROUND_DURATION_MS) * 100)
-  );
-  const wrongCount = Math.max(0, totalStatements - correctCount);
-
-  const dragRotation = Math.max(-10, Math.min(10, dragOffsetX * 0.05));
-  let cardTransform = `translateX(${dragOffsetX}px) rotate(${dragRotation}deg)`;
-  if (slideDirection === "left") {
-    cardTransform = "translateX(-120%) rotate(-8deg)";
-  } else if (slideDirection === "right") {
-    cardTransform = "translateX(120%) rotate(8deg)";
-  }
-
-  const isFalseShaking = wrongFeedbackCard !== null && lastChoice === false;
-  const isTrueShaking = wrongFeedbackCard !== null && lastChoice === true;
-  const isFalsePopping = slideDirection === "left" && lastChoice === false;
-  const isTruePopping = slideDirection === "right" && lastChoice === true;
+  const ready = phase === "ready";
+  const tilt = Math.max(-8, Math.min(8, drag * 0.05));
+  const lean: "left" | "right" | null = drag <= -24 ? "left" : drag >= 24 ? "right" : null;
+  const secondsLeft = Math.max(0, Math.ceil((ROUND_DURATION_MS - elapsed) / 1000));
 
   return (
-    <main className="h-dvh overflow-hidden bg-[var(--game-bg)] text-[var(--game-text)] font-[system-ui,-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif] px-4 py-3 flex flex-col">
-      <div className="max-w-md mx-auto w-full flex-1 flex flex-col justify-between gap-2.5">
-        {/* Top bar + 4px draining timer bar + Live Right/Wrong Scoreboard */}
-        <div className="flex flex-col gap-2">
-          <header className="grid grid-cols-3 items-center gap-2 min-h-[34px]">
-            <h1 className="truncate text-[14px] font-semibold">
-              <span className="sr-only">True or False Sprint: </span>{deck.title}
-            </h1>
-            <div
-              className={`text-center text-[15px] font-semibold tabular-nums ${
-                isFinalTenSeconds
-                  ? "text-[var(--game-accent-text)] game-anim-pop"
-                  : "text-[var(--game-text)]"
-              }`}
-            >
-              {secondsLeft}s
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <button
-                type="button"
-                aria-label={soundEnabled ? "Mute sound" : "Unmute sound"}
-                aria-pressed={soundEnabled}
-                onClick={() => {
-                  initAudio();
-                  setSoundEnabled((prev) => !prev);
-                }}
-                className="min-h-[32px] px-2.5 rounded-full border border-[var(--game-border)] bg-[var(--game-card)] text-[var(--game-text)] text-[12px] font-semibold"
-              >
-                {soundEnabled ? "Sound" : "Muted"}
-              </button>
-              {phase === "playing" ? (
-                <button
-                  type="button"
-                  aria-pressed={isPaused}
-                  onClick={() => {
-                    initAudio();
-                    hapticFeedback("light");
-                    playTap(soundEnabled);
-                    setIsPaused((prev) => !prev);
-                  }}
-                  className="min-h-[32px] px-2.5 rounded-full border border-[var(--game-border)] bg-[var(--game-card)] text-[var(--game-text)] text-[12px] font-semibold"
-                >
-                  {isPaused ? "Resume" : "Pause"}
-                </button>
-              ) : null}
-            </div>
-          </header>
+    <div className="qg-root qg-root--scene tf" lang="en">
+      <Scene />
+      <div className="qg-stage tf-stage" inert={pendingMiss || paused ? true : undefined}>
+        <GameBar
+          title="True or False"
+          position={ready ? "One minute" : `Card ${total + (feedback ? 0 : 1)}`}
+          progress={elapsed / ROUND_DURATION_MS}
+          progressLabel={`${secondsLeft} seconds left`}
+          soundOn={soundOn}
+          onToggleSound={() => setSoundOn((v) => !v)}
+          onClose={closeGame}
+          paused={paused}
+          onTogglePause={ready ? undefined : () => setPaused((v) => !v)}
+        />
 
-          <div
-            role="progressbar"
-            aria-label="Time remaining"
-            aria-valuenow={Math.round(drainPct)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="h-1 w-full rounded-full bg-[var(--game-border)] overflow-hidden"
-          >
-            <div
-              style={{ width: `${drainPct}%` }}
-              className="h-full bg-[var(--game-accent)] motion-safe:transition-[width] motion-safe:duration-100"
-            />
+        <div className="tf-table">
+          <div className="tf-deck" aria-hidden="true">
+            <span className="qg-paper tf-deck__sheet tf-deck__sheet--2" />
+            <span className="qg-paper tf-deck__sheet tf-deck__sheet--1" />
           </div>
-
-          {/* Live Right / Wrong / Streak Counter Row */}
-          <div
-            aria-live="polite"
-            className="flex items-center justify-between gap-2 text-[12px] pt-0.5"
-          >
-            <div className="flex items-center gap-2">
-              <div
-                key={`right-${correctCount}`}
-                data-testid="counter-right"
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--game-card)] border tabular-nums font-semibold ${
-                  correctCount > 0
-                    ? "border-[var(--game-accent)] text-[var(--game-accent-text)] game-anim-bump"
-                    : "border-[var(--game-border)] text-[var(--game-text)]"
-                }`}
-              >
-                <span aria-hidden="true">✓</span>
-                <span>Right</span>
-                <span>{correctCount}</span>
-              </div>
-
-              <div
-                key={`wrong-${wrongCount}`}
-                data-testid="counter-wrong"
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--game-card)] border tabular-nums font-semibold ${
-                  wrongCount > 0
-                    ? "border-[var(--game-miss)] text-[var(--game-text)] game-anim-shake"
-                    : "border-[var(--game-border)] text-[var(--game-text-muted)]"
-                }`}
-              >
-                <span aria-hidden="true">✗</span>
-                <span>Wrong</span>
-                <span>{wrongCount}</span>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end min-h-[24px]">
-              {wrongFeedbackCard ? (
-                <span
-                  key={`miss-badge-${wrongCount}`}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--game-card)] border border-[var(--game-miss)] text-[var(--game-text-muted)] font-semibold game-anim-shake"
-                >
-                  ✗ Missed
-                </span>
-              ) : streak >= 2 ? (
-                <span
-                  key={`streak-${streak}`}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] font-semibold game-anim-pop"
-                >
-                  ✓ Streak ×{streak}
-                </span>
-              ) : (
-                <span className="text-[var(--game-text-muted)] tabular-nums">
-                  {phase === "playing" ? `Card ${statementKey}` : "60s sprint"}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Center stage: Ready prompt, Paused cover, or Active Statement Card with Stacked Deck */}
-        <div className="flex-1 flex items-center justify-center py-2">
-          {phase === "ready" ? (
-            <div className="w-full rounded-3xl bg-[var(--game-card)] border border-[var(--game-border)] p-6 flex flex-col items-center text-center gap-5 game-anim-deal">
-              <h2 className="text-xl font-semibold">Is it true or false?</h2>
-              <button
-                type="button"
-                onClick={handleStartRound}
-                className="w-full h-14 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] text-[16px] font-semibold motion-safe:active:scale-[0.98]"
-              >
-                Start
-              </button>
-            </div>
-          ) : isPaused ? (
-            <div className="w-full rounded-3xl bg-[var(--game-card)] border border-[var(--game-border)] p-6 text-center game-anim-deal">
-              <p className="text-[17px] font-semibold text-[var(--game-text-muted)]">
-                Paused
-              </p>
+          {ready ? (
+            <div className="qg-paper tf-card tf-card--intro">
+              <span className="tf-card__rule" aria-hidden="true" />
+              <h2 className="tf-card__term">One minute, one question</h2>
+              <p className="tf-card__def">Each card shows a term with a definition. Say whether the definition belongs to that term.</p>
             </div>
           ) : statement ? (
-            <div className="relative w-full">
-              {/* Background stacked cards for depth */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 translate-y-2.5 scale-[0.94] rounded-3xl bg-[var(--game-card)] border border-[var(--game-border)] opacity-60"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 translate-y-1.5 scale-[0.97] rounded-3xl bg-[var(--game-card)] border border-[var(--game-border)] opacity-80"
-              />
-
-              <div
-                key={`stmt-${statementKey}`}
-                onTouchStart={(e) => {
-                  if (lockedRef.current) return;
-                  const touch = e.touches[0];
-                  if (touch) {
-                    dragStartXRef.current = touch.clientX;
-                    setIsDragging(true);
-                  }
-                }}
-                onTouchMove={(e) => {
-                  if (lockedRef.current || dragStartXRef.current === null)
-                    return;
-                  const touch = e.touches[0];
-                  if (touch) {
-                    setDragOffsetX(touch.clientX - dragStartXRef.current);
-                  }
-                }}
-                onTouchEnd={() => {
-                  if (lockedRef.current || dragStartXRef.current === null)
-                    return;
-                  const deltaX = dragOffsetX;
-                  dragStartXRef.current = null;
-                  setIsDragging(false);
-
-                  if (deltaX <= -40) {
-                    submitAnswer(false);
-                  } else if (deltaX >= 40) {
-                    submitAnswer(true);
-                  } else {
-                    setDragOffsetX(0);
-                  }
-                }}
-                style={{
-                  transform: wrongFeedbackCard ? undefined : cardTransform,
-                }}
-                className={`relative w-full rounded-3xl bg-[var(--game-card)] p-6 flex flex-col gap-3.5 select-none touch-pan-y ${
-                  wrongFeedbackCard
-                    ? "border-2 border-[var(--game-miss)] bg-[color-mix(in_srgb,var(--game-miss)_12%,var(--game-card))] game-anim-shake"
-                    : slideDirection
-                      ? "border-2 border-[var(--game-accent)]"
-                      : "border border-[var(--game-border)] game-anim-deal"
-                } ${
-                  isDragging
-                    ? ""
-                    : "motion-safe:transition-[transform,opacity] motion-safe:duration-180"
-                } ${slideDirection ? "motion-safe:opacity-0" : "opacity-100"}`}
-              >
-                {/* Live Drag, Answer Stamp, or Wrong Badge */}
-                {wrongFeedbackCard ? (
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-[var(--game-miss)] text-[var(--game-text-muted)] text-[11px] font-bold uppercase tracking-wider">
-                      ✗ Not quite
-                    </span>
-                  </div>
-                ) : Math.abs(dragOffsetX) >= 18 || slideDirection ? (
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
-                        dragOffsetX > 0 || slideDirection === "right"
-                          ? "bg-[var(--game-accent)] text-[var(--game-on-accent)]"
-                          : "border border-[var(--game-accent)] text-[var(--game-accent-text)]"
-                      }`}
-                    >
-                      {dragOffsetX > 0 || slideDirection === "right"
-                        ? "True →"
-                        : "← False"}
-                    </span>
-                  </div>
-                ) : null}
-
-                <div className="text-[19px] font-semibold leading-snug break-words">
-                  {statement.card.term}
-                </div>
-                <div className="text-[17px] font-normal leading-relaxed break-words">
-                  {statement.shownDefinition}
-                </div>
-
-                {wrongFeedbackCard ? (
-                  <div
-                    aria-live="assertive"
-                    className="pt-2.5 border-t border-[var(--game-border)] text-[14px] leading-snug text-[var(--game-text-muted)]"
-                  >
-                    Correct: {wrongFeedbackCard.definition}
-                  </div>
-                ) : null}
-              </div>
+            <div
+              key={statementKey}
+              className="qg-paper tf-card"
+              data-state={feedback?.kind}
+              data-slide={slide ?? undefined}
+              data-lean={lean ?? undefined}
+              style={slide ? undefined : { transform: `translateX(${drag}px) rotate(${tilt - 0.6}deg)` }}
+              aria-live="polite"
+              onPointerDown={(e) => {
+                if (lockedRef.current || paused) return;
+                dragStartRef.current = e.clientX;
+                try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+              }}
+              onPointerMove={(e) => {
+                if (dragStartRef.current === null) return;
+                setDrag(e.clientX - dragStartRef.current);
+              }}
+              onPointerUp={() => {
+                if (dragStartRef.current === null) return;
+                dragStartRef.current = null;
+                if (drag >= SWIPE_COMMIT_PX) answer(true);
+                else if (drag <= -SWIPE_COMMIT_PX) answer(false);
+                else setDrag(0);
+              }}
+              onPointerCancel={() => { dragStartRef.current = null; setDrag(0); }}
+            >
+              <span className="tf-card__rule" aria-hidden="true" />
+              <h2 className={`tf-card__term${needsHyphens(statement.card.term) ? " qg-hyphen" : ""}`}>{statement.card.term}</h2>
+              <p className="tf-card__def">{statement.shownDefinition}</p>
+              {feedback?.kind === "hit" ? <span className="mf-badge mf-badge--hit tf-badge"><CheckIcon /></span> : null}
+              {feedback?.kind === "miss" && !pendingMiss ? <span className="mf-badge mf-badge--miss tf-badge"><CrossIcon /></span> : null}
             </div>
           ) : null}
         </div>
 
-        {/* Bottom action buttons: False on the left, True on the right */}
-        <div className="grid grid-cols-2 gap-3 pb-1">
-          <button
-            type="button"
-            disabled={
-              phase !== "playing" || isPaused || wrongFeedbackCard !== null
-            }
-            onClick={() => submitAnswer(false)}
-            className={`h-14 rounded-full border border-[var(--game-accent)] bg-[var(--game-card)] text-[var(--game-accent-text)] text-[16px] font-semibold disabled:opacity-50 motion-safe:transition-transform motion-safe:active:scale-[0.96] ${
-              isFalseShaking
-                ? "game-anim-shake border-2 border-[var(--game-miss)] text-[var(--game-text)]"
-                : isFalsePopping
-                  ? "game-anim-pop"
-                  : ""
-            }`}
-          >
-            False
-          </button>
-          <button
-            type="button"
-            disabled={
-              phase !== "playing" || isPaused || wrongFeedbackCard !== null
-            }
-            onClick={() => submitAnswer(true)}
-            className={`h-14 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] text-[16px] font-semibold disabled:opacity-50 motion-safe:transition-transform motion-safe:active:scale-[0.96] ${
-              isTrueShaking
-                ? "game-anim-shake border-2 border-[var(--game-miss)]"
-                : isTruePopping
-                  ? "game-anim-pop"
-                  : ""
-            }`}
-          >
-            True
-          </button>
-        </div>
+        {ready ? (
+          <div className="tf-actions">
+            <button type="button" className="qg-btn qg-btn--primary" onClick={start}>Start</button>
+          </div>
+        ) : (
+          <div className="tf-actions tf-actions--answer" role="group" aria-label="Answer">
+            <button
+              type="button"
+              className="qg-btn qg-btn--secondary tf-answer"
+              data-lean={lean === "left" || undefined}
+              aria-keyshortcuts="F ArrowLeft"
+              onClick={() => answer(false)}
+            >
+              <CrossIcon className="qg-icon" />
+              False
+            </button>
+            <button
+              type="button"
+              className="qg-btn qg-btn--secondary tf-answer"
+              data-lean={lean === "right" || undefined}
+              aria-keyshortcuts="T ArrowRight"
+              onClick={() => answer(true)}
+            >
+              <CheckIcon className="qg-icon" />
+              True
+            </button>
+          </div>
+        )}
       </div>
-    </main>
+
+      {paused && !pendingMiss ? (
+        <div className="qg-scrim qg-paused" role="dialog" aria-modal="true" aria-label="Paused">
+          <div className="qg-paper qg-paused__card">
+            <h2 className="qg-paused__title">Paused</h2>
+            <button type="button" className="qg-btn qg-btn--primary" autoFocus onClick={() => setPaused(false)}>
+              Resume
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingMiss ? (() => {
+        const s = pendingMiss.statement;
+        const source = s.isTrue ? null : deck.cards.find((c) => c.definition === s.shownDefinition) ?? null;
+        return (
+          <MissSheet
+            title={s.isTrue ? "It was True" : "It was False"}
+            note={source
+              ? <>That definition is from your <b>{source.term}</b> card.</>
+              : <>This is the definition on your <b>{s.card.term}</b> card.</>}
+            plainLabels
+            answerLabel={s.isTrue ? "True" : "False"}
+            pickLabel={pendingMiss.choice ? "True" : "False"}
+            answerCard={s.card}
+            pickCard={source}
+            onExplainMore={requestExplain}
+            onContinue={handleMissContinue}
+          />
+        );
+      })() : null}
+    </div>
   );
 }

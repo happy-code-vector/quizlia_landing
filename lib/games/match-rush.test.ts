@@ -155,3 +155,29 @@ test("TrueFalseSprint createNextStatement never repeats consecutive cards and ba
   assert.equal(trueCount >= 18 && trueCount <= 42, true);
 });
 
+
+test("TrueFalseSprint never labels a matching definition as false", async () => {
+  const { createNextStatement } = await import("../../components/games/TrueFalseSprint");
+  const cards = [
+    { id: "a", term: "A", definition: "Same text" },
+    { id: "b", term: "B", definition: "same text " },
+    { id: "c", term: "C", definition: "Other one" },
+    { id: "d", term: "D", definition: "Another" },
+  ];
+  for (let i = 0; i < 500; i += 1) {
+    const st = createNextStatement(cards, null);
+    const real = st.card.definition.trim().toLowerCase();
+    assert.equal(st.isTrue, st.shownDefinition.trim().toLowerCase() === real);
+  }
+});
+
+test("Match Rush slips end on a complete phrase with no ellipsis", async () => {
+  const { slipText, SLIP_MAX } = await import("../../components/games/MatchRush");
+  const deck = loadDeck("mock-note", "mock-profile", "1");
+  for (const card of deck.cards) {
+    const slip = slipText(card.definition);
+    assert.ok(slip.length <= SLIP_MAX, slip);
+    assert.ok(!slip.endsWith("…") && !/[,;:]$/.test(slip), slip);
+    assert.ok(card.definition.startsWith(slip), slip);
+  }
+});

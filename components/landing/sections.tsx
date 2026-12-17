@@ -178,20 +178,23 @@ export function Faq() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd).replace(/</g, "\\u003c") }}
       />
-      <div className="mx-auto max-w-[45rem]">
-        <h2 id="faq-h" className={h2}>Questions</h2>
-        <div className="mt-8 space-y-3">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)] lg:gap-16">
+        <div>
+          <h2 id="faq-h" className={h2}>Questions</h2>
+          <p className={lead}>Answers for parents and students.</p>
+        </div>
+        <div className="divide-y divide-divider border-y border-divider">
           {faqs.map((f) => (
-            <details key={f.question} className="ds-card group">
-              <summary className="flex min-h-14 list-none items-center justify-between gap-4 rounded-2xl px-5 py-4 text-headline text-label [&::-webkit-details-marker]:hidden">
-                {f.question}
+            <details key={f.question} className="group">
+              <summary className="flex min-h-14 list-none items-center justify-between gap-4 py-4 text-left text-headline text-label transition-colors duration-150 hover:text-rust-on-tint [&::-webkit-details-marker]:hidden">
+                <span>{f.question}</span>
                 <ChevronDown
                   aria-hidden="true"
                   strokeWidth={1.75}
                   className="size-5 shrink-0 text-supporting transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)] group-open:rotate-180"
                 />
               </summary>
-              <p className="px-5 pb-5 text-callout text-supporting">{f.answer}</p>
+              <p className="pb-5 pr-8 text-callout text-supporting">{f.answer}</p>
             </details>
           ))}
         </div>
@@ -205,30 +208,34 @@ const companies = ["Spotify", "Morgan Stanley", "NYSE / ICE", "City National Ban
 export function Founder() {
   return (
     <section id="about" aria-labelledby="about-h" className={`${section} pb-16 lg:pb-24`}>
-      <h2 id="about-h" className={h2}>Who builds QuizliAI</h2>
-      <div className="ds-card mt-8 grid gap-6 p-6 md:grid-cols-[auto_1fr] md:gap-10 lg:p-10">
-        <div>
-          <Image
-            src="/founder.jpg"
-            alt="Ahmad Rasheed"
-            width={144}
-            height={144}
-            sizes="144px"
-            className="size-28 rounded-full object-cover md:size-36"
-          />
-          <p className="mt-4 text-title3 font-semibold text-label">Ahmad Rasheed</p>
-          <p className="text-subheadline text-supporting">Founder</p>
-        </div>
-        <div className="max-w-[40rem] space-y-4 text-body text-label">
-          <p>
-            Ahmad has spent over a decade building technology products at {companies.slice(0, -1).join(", ")} and{" "}
-            {companies[companies.length - 1]}.
-          </p>
-          <p>
-            He built QuizliAI because his kids are in school and he wanted a better way to supplement their schooling at
-            home. QuizliAI turns the links, PDFs and pages students already have into notes, flashcards and quizzes, so
-            studying takes less setup and more practice.
-          </p>
+      <div className="border-t border-divider pt-16 lg:pt-20">
+        <h2 id="about-h" className={h2}>Who builds QuizliAI</h2>
+        <div className="mt-8 grid gap-8 md:grid-cols-[12rem_minmax(0,1fr)] md:items-start lg:gap-14">
+          <div className="flex items-center gap-4 md:block">
+            <Image
+              src="/founder.jpg"
+              alt="Ahmad Rasheed"
+              width={144}
+              height={144}
+              sizes="144px"
+              className="size-24 shrink-0 rounded-full object-cover md:size-36"
+            />
+            <div className="md:mt-4">
+              <p className="text-title3 font-semibold text-label">Ahmad Rasheed</p>
+              <p className="text-subheadline text-supporting">Founder</p>
+            </div>
+          </div>
+          <div className="max-w-[42rem] space-y-4 text-body text-label">
+            <p>
+              Ahmad has spent over a decade building technology products at {companies.slice(0, -1).join(", ")} and{" "}
+              {companies[companies.length - 1]}.
+            </p>
+            <p>
+              He built QuizliAI because his kids are in school and he wanted a better way to supplement their schooling at
+              home. QuizliAI turns the links, PDFs and pages students already have into notes, flashcards and quizzes, so
+              studying takes less setup and more practice.
+            </p>
+          </div>
         </div>
       </div>
     </section>
@@ -238,18 +245,27 @@ export function Founder() {
 export function ClosingCta() {
   return (
     <section aria-labelledby="cta-h" className={`${section} pb-16 lg:pb-24`}>
-      <div className="ds-card flex flex-col items-center gap-8 p-8 text-center lg:flex-row lg:justify-between lg:p-12 lg:text-left">
-        <div>
-          <h2 id="cta-h" className={h2}>Start with the lesson you have today</h2>
-          <p className={lead}>Free to download. Android is coming soon.</p>
+      <div className="relative overflow-hidden rounded-[1.375rem] border border-divider bg-paper p-8 text-center text-on-paper shadow-card lg:flex lg:items-center lg:justify-between lg:gap-8 lg:p-12 lg:text-left">
+        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-primary" />
+        <div className="lg:pl-2">
+          <h2 id="cta-h" className="text-title2 font-semibold text-on-paper lg:text-title">
+            Start with the lesson you have today
+          </h2>
+          <p className="mt-2 text-body text-on-paper-supporting">Free to download. Android is coming soon.</p>
           <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row lg:items-start">
             <Primary />
-            <Secondary href="/note">Continue on web</Secondary>
+            <Link
+              href="/note"
+              prefetch={false}
+              className="inline-flex h-12 items-center justify-center rounded-full border border-black/15 bg-paper-back-1 px-7 text-headline text-on-paper transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:border-black/30 hover:bg-paper-back-2"
+            >
+              Continue on web
+            </Link>
           </div>
         </div>
         <div className="hidden flex-col items-center gap-2 lg:flex">
-          <Image src="/app-qr.svg" alt="QR code for QuizliAI on the App Store" width={112} height={112} unoptimized className="size-28 rounded-xl bg-paper p-2" />
-          <p className="text-footnote text-supporting">Scan with your iPhone camera</p>
+          <Image src="/app-qr.svg" alt="QR code for QuizliAI on the App Store" width={112} height={112} unoptimized className="size-28 rounded-xl bg-white p-2 shadow-xs" />
+          <p className="text-footnote text-on-paper-supporting">Scan with your iPhone camera</p>
         </div>
       </div>
     </section>

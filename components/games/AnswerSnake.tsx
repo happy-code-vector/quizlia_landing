@@ -1,41 +1,46 @@
 "use client";
 
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { closeGame, hapticFeedback, postResult } from "@/lib/games/bridge";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { closeGame, hapticFeedback, postResult, requestExplain, requestQuiz } from "@/lib/games/bridge";
 import { initAudio, playMatch, playMiss, playTap } from "@/lib/games/sound";
 import type { AnswerSnakeResult, Flashcard, StudyDeck } from "@/lib/games/types";
+import EmptyState from "@/components/games/ui/EmptyState";
+import GameBar from "@/components/games/ui/GameBar";
+import { CheckIcon, CrossIcon } from "@/components/games/ui/Icons";
+import MissSheet from "@/components/games/ui/MissSheet";
+import Results from "@/components/games/ui/Results";
+import Scene from "@/components/games/ui/Scene";
+import { needsHyphens, useReducedMotion } from "@/components/games/ui/useGameEnv";
 
-const GRID_COLS = 15;
-const GRID_ROWS = 19;
-const TICK_MS = 1000 / 6; // 6 cells per second
+/** The strip moves 4 cells a second (game clock; pause and the miss sheet stop it). Slower than
+ *  arcade snake on purpose: the player is reading a definition and choosing, not reacting. */
+const TICK_MS = 1000 / 4;
+const MAX_CARDS = 10;
+const MIN_CARDS = 4;
+/** Target cell size in px; the grid fits as many columns of about this size as the board allows. */
+const CELL_TARGET = 23;
+/** Each answer is an index card laid on the board, this many cells wide and tall. */
+const CARD_W = 7;
+const CARD_H = 3;
+const HIT_HOLD_MS = 450;
+const MISS_HOLD_MS = 700;
 
-type Direction = {
-  col: number;
-  row: number;
-};
+type Dir = { col: number; row: number };
+type Cell = { col: number; row: number };
+type Grid = { cols: number; rows: number; cell: number };
 
-type Cell = {
-  col: number;
-  row: number;
-};
-
-type OrbOption = {
-  letter: "A" | "B" | "C";
+export type BoardCard = {
   cardId: string;
   term: string;
   col: number;
   row: number;
   isCorrect: boolean;
-  eaten: boolean;
+  state: "idle" | "hit" | "miss" | "gone";
 };
 
-type ThemePalette = {
-  bg: string;
-  card: string;
-  text: string;
-  border: string;
-  accent: string;
-};
+type PendingMiss = { answer: Flashcard; pick: Flashcard };
+
+const RIGHT: Dir = { col: 1, row: 0 };
 
 function shuffle<T>(items: readonly T[]): T[] {
   const copy = [...items];
@@ -48,881 +53,726 @@ function shuffle<T>(items: readonly T[]): T[] {
   return copy;
 }
 
-function formatTimer(durationMs: number): string {
-  const totalSec = Math.max(0, Math.floor(durationMs / 1000));
-  const min = Math.floor(totalSec / 60);
-  const sec = totalSec % 60;
-  return `${min}:${sec.toString().padStart(2, "0")}`;
+export function initialSnake(grid: Grid): Cell[] {
+  // The strip starts low on the table, so the answers can spread over the space above it.
+  const row = Math.max(0, grid.rows - 4);
+  const head = Math.min(grid.cols - 1, 5);
+  return [0, 1, 2, 3].map((i) => ({ col: head - i, row }));
 }
 
-function readThemePalette(): ThemePalette {
-  if (typeof window === "undefined") {
-    return {
-      bg: "rgb(242, 242, 247)",
-      card: "rgb(255, 255, 255)",
-      text: "rgb(0, 0, 0)",
-      border: "rgba(60, 60, 67, 0.18)",
-      accent: "rgb(184, 88, 24)",
-    };
+/** Three answer cards: the target and two distractors with different term text. */
+export function pickAnswers(target: Flashcard, all: readonly Flashcard[]): Flashcard[] {
+  const seen = new Set<string>([target.term.trim().toLowerCase()]);
+  const others: Flashcard[] = [];
+  for (const c of shuffle(all.filter((x) => x.id !== target.id))) {
+    const t = c.term.trim().toLowerCase();
+    if (seen.has(t)) continue;
+    seen.add(t);
+    others.push(c);
+    if (others.length === 2) break;
   }
-  const style = window.getComputedStyle(document.documentElement);
+  return shuffle([target, ...others]);
+}
+
+/**
+ * Lays the answer cards on free table: never on the strip, never in the few cells ahead of the
+ * head, and with a one-cell gap between cards so the strip can pass between them.
+ */
+export function placeCards(
+  answers: readonly Flashcard[],
+  targetId: string,
+  snake: readonly Cell[],
+  dir: Dir,
+  grid: Grid,
+  keepHintClear = false
+): BoardCard[] {
+  const blocked = new Set<string>();
+  // Before the first move the steering hint lies on the table just ahead of the point.
+  const h0 = snake[0];
+  if (keepHintClear && h0) {
+    for (let c = h0.col + 1; c < grid.cols; c += 1) for (let r = h0.row - 2; r <= h0.row + 2; r += 1) blocked.add(`${c},${r}`);
+  }
+  for (const s of snake) blocked.add(`${s.col},${s.row}`);
+  const head = snake[0];
+  if (head) {
+    for (let step = 1; step <= 5; step += 1) {
+      blocked.add(`${(head.col + dir.col * step + grid.cols) % grid.cols},${(head.row + dir.row * step + grid.rows) % grid.rows}`);
+    }
+    const zone = keepHintClear ? 1 : 2;  // a strip that has not moved yet needs less room
+    for (let dc = -zone; dc <= zone; dc += 1) for (let dr = -zone; dr <= zone; dr += 1) blocked.add(`${head.col + dc},${head.row + dr}`);
+  }
+  const placed: BoardCard[] = [];
+  // gap: free cells kept between cards (sideways), and twice that above and below.
+  const fits = (col: number, row: number, gap: number, gapY = gap * 2) => {
+    for (let c = col; c < col + CARD_W; c += 1) for (let r = row; r < row + CARD_H; r += 1) if (blocked.has(`${c},${r}`)) return false;
+    return placed.every((p) =>
+      col + CARD_W + gap <= p.col || p.col + CARD_W + gap <= col || row + CARD_H + gapY <= p.row || p.row + CARD_H + gapY <= row
+    );
+  };
+  // The answers zigzag down the free table: each card is anchored one cell in from the left or
+  // the right edge, and of many random layouts the one that spreads the cards furthest apart
+  // (and alternates sides from top to bottom) is dealt.
+  const top = 1;
+  const bottom = grid.rows - 1 - CARD_H;
+  const leftCol = 1;
+  const rightCol = Math.max(1, grid.cols - 1 - CARD_W);
+  const spots: Cell[] = [];
+  for (const col of [leftCol, rightCol]) for (let row = top; row <= bottom; row += 1) if (fits(col, row, 0)) spots.push({ col, row });
+  // Hard rules, relaxed one step at a time only when the strip leaves no room: two clear cells
+  // between cards above and below (then one), and left and right anchors alternating top to bottom.
+  let best: Cell[] | null = null;
+  for (const [gapY, mustAlternate] of [[2, true], [1, true], [2, false], [1, false]] as const) {
+    const clear = (a: Cell, b: Cell) =>
+      a.col + CARD_W + 1 <= b.col || b.col + CARD_W + 1 <= a.col || a.row + CARD_H + gapY <= b.row || b.row + CARD_H + gapY <= a.row;
+    let bestScore = -Infinity;
+    for (let tries = 0; tries < 800 && spots.length > 0; tries += 1) {
+      const pick: Cell[] = [];
+      for (let k = 0; k < answers.length; k += 1) {
+        const c = spots[Math.floor(Math.random() * spots.length)]!;
+        if (pick.some((q) => !clear(q, c))) break;
+        pick.push(c);
+      }
+      if (pick.length < answers.length) continue;
+      const byRow = [...pick].sort((x, y) => x.row - y.row);
+      let minGap = Infinity;
+      let alternates = true;
+      for (let i = 1; i < byRow.length; i += 1) {
+        minGap = Math.min(minGap, byRow[i]!.row - byRow[i - 1]!.row);
+        if (byRow[i]!.col === byRow[i - 1]!.col) alternates = false;
+      }
+      if (mustAlternate && !alternates) continue;
+      const spread = byRow[byRow.length - 1]!.row - byRow[0]!.row;
+      const score = minGap * 2 + spread;
+      if (score > bestScore) { bestScore = score; best = pick; }
+    }
+    if (best) break;
+  }
+  answers.forEach((card, k) => {
+    let spot: Cell | null = best?.[k] ?? null;
+    // No spread layout fits (the strip covers most of the table): any free cell with a gap.
+    for (let tries = 0; tries < 400 && !spot; tries += 1) {
+      const col = Math.floor(Math.random() * (grid.cols - CARD_W + 1));
+      const row = Math.floor(Math.random() * (grid.rows - CARD_H + 1));
+      if (fits(col, row, 1, 1)) spot = { col, row };
+    }
+    for (let tries = 0; tries < 400 && !spot; tries += 1) {
+      const col = Math.floor(Math.random() * (grid.cols - CARD_W + 1));
+      const row = Math.floor(Math.random() * (grid.rows - CARD_H + 1));
+      if (fits(col, row, 0, 0)) spot = { col, row };
+    }
+    const s = spot ?? { col: 0, row: placed.length * (CARD_H + 1) };
+    placed.push({ cardId: card.id, term: card.term, col: s.col, row: s.row, isCorrect: card.id === targetId, state: "idle" });
+  });
+  return placed;
+}
+
+function cardAt(cards: readonly BoardCard[], cell: Cell): BoardCard | undefined {
+  return cards.find(
+    (c) => c.state === "idle" && cell.col >= c.col && cell.col < c.col + CARD_W && cell.row >= c.row && cell.row < c.row + CARD_H
+  );
+}
+
+type RunState = {
+  cards: Flashcard[];
+  index: number;
+  wrongByCard: Record<string, number>;
+  wrongPicks: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+};
+
+function newRun(deck: StudyDeck): RunState {
+  const cards = shuffle(deck.cards).slice(0, MAX_CARDS);
+  const wrongByCard: Record<string, number> = {};
+  for (const c of cards) wrongByCard[c.id] = 0;
+  return { cards, index: 0, wrongByCard, wrongPicks: 0, startedAt: null, finishedAt: null };
+}
+
+export function buildAnswerSnakeResult(run: RunState, deck: StudyDeck): AnswerSnakeResult {
+  const totalCards = run.cards.length;
+  const startMs = run.startedAt ?? Date.now();
+  const endMs = run.finishedAt ?? Date.now();
+  const denom = totalCards + run.wrongPicks;
+  const perCard = run.cards.map((c) => {
+    const wp = run.wrongByCard[c.id] ?? 0;
+    return { cardId: c.id, wrongPicks: wp, correctFirstTry: wp === 0 };
+  });
   return {
-    bg: style.getPropertyValue("--game-bg").trim() || "rgb(242, 242, 247)",
-    card: style.getPropertyValue("--game-card").trim() || "rgb(255, 255, 255)",
-    text: style.getPropertyValue("--game-text").trim() || "rgb(0, 0, 0)",
-    border:
-      style.getPropertyValue("--game-border").trim() ||
-      "rgba(60, 60, 67, 0.18)",
-    accent:
-      style.getPropertyValue("--game-accent").trim() || "rgb(184, 88, 24)",
+    gameId: "answer_snake",
+    noteId: deck.noteId,
+    profileId: deck.profileId,
+    startedAt: new Date(startMs).toISOString(),
+    finishedAt: new Date(endMs).toISOString(),
+    durationMs: Math.max(0, endMs - startMs),
+    totalCards,
+    wrongPicks: run.wrongPicks,
+    accuracy: denom > 0 ? Math.round((totalCards / denom) * 100) / 100 : 1,
+    perCard,
+    reviewCardIds: perCard.filter((p) => p.wrongPicks >= 1).map((p) => p.cardId),
   };
 }
 
-function createInitialSnake(): Cell[] {
-  const centerCol = Math.floor(GRID_COLS / 2); // 7
-  const centerRow = Math.floor(GRID_ROWS / 2); // 9
-  return [
-    { col: centerCol, row: centerRow },
-    { col: centerCol - 1, row: centerRow },
-    { col: centerCol - 2, row: centerRow },
-    { col: centerCol - 3, row: centerRow },
-  ];
+type Palette = { strip: string; edge: string; fold: string; head: string; onHead: string; headShade: string; shadow: string };
+
+function readPalette(el: Element): Palette {
+  const s = getComputedStyle(el);
+  const v = (name: string) => s.getPropertyValue(name).trim();
+  return { strip: v("--strip"), edge: v("--strip-edge"), fold: v("--strip-fold"), head: v("--accent-fill"), onHead: v("--on-accent"), headShade: v("--plane-shade"), shadow: v("--scene-shadow") };
 }
 
-function buildOrbsForCard(
-  targetCard: Flashcard,
-  allCards: readonly Flashcard[],
-  snake: readonly Cell[],
-  headDir: Direction
-): OrbOption[] {
-  const otherCards = shuffle(
-    allCards.filter((c) => c.id !== targetCard.id)
-  ).slice(0, 2);
-  const chosenCards = shuffle([targetCard, ...otherCards]);
-  const letters: ("A" | "B" | "C")[] = ["A", "B", "C"];
-
-  const occupied = new Set<string>();
-  for (const seg of snake) {
-    occupied.add(`${seg.col},${seg.row}`);
-  }
-  // Avoid spawning directly 1 or 2 cells ahead of the snake head
-  const head = snake[0];
-  if (head) {
-    for (let step = 1; step <= 2; step += 1) {
-      const aheadCol = (head.col + headDir.col * step + GRID_COLS) % GRID_COLS;
-      const aheadRow = (head.row + headDir.row * step + GRID_ROWS) % GRID_ROWS;
-      occupied.add(`${aheadCol},${aheadRow}`);
-    }
-  }
-
-  const emptyCells: Cell[] = [];
-  for (let r = 0; r < GRID_ROWS; r += 1) {
-    for (let c = 0; c < GRID_COLS; c += 1) {
-      if (!occupied.has(`${c},${r}`)) {
-        emptyCells.push({ col: c, row: r });
-      }
-    }
-  }
-
-  const pickedCells = shuffle(emptyCells).slice(0, 3);
-
-  return letters.map((letter, idx) => {
-    const card = chosenCards[idx] ?? targetCard;
-    const cell = pickedCells[idx] ?? { col: idx * 3 + 1, row: 1 };
-    return {
-      letter,
-      cardId: card.id,
-      term: card.term,
-      col: cell.col,
-      row: cell.row,
-      isCorrect: card.id === targetCard.id,
-      eaten: false,
-    };
-  });
-}
-
-function useCountUp(target: number, active: boolean, durationMs = 600): number {
-  const [value, setValue] = useState(0);
-
-  useEffect(() => {
-    // setState only inside rAF callbacks, never synchronously in the effect body.
-    if (!active) {
-      const resetId = window.requestAnimationFrame(() => setValue(0));
-      return () => window.cancelAnimationFrame(resetId);
-    }
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || target === 0) {
-      const settleId = window.requestAnimationFrame(() => setValue(target));
-      return () => window.cancelAnimationFrame(settleId);
-    }
-
-    let rafId = 0;
-    const start = performance.now();
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / durationMs);
-      setValue(Math.round(target * progress));
-      if (progress < 1) {
-        rafId = window.requestAnimationFrame(step);
-      }
-    };
-    rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [target, active, durationMs]);
-
-  return active ? value : 0;
-}
+const isFinePointer = () => typeof window !== "undefined" && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 export default function AnswerSnake({ deck }: { deck: StudyDeck }) {
-  const isTooSmall = deck.cards.length < 4;
+  const tooSmall = deck.cards.length < MIN_CARDS;
+  const reduced = useReducedMotion();
 
-  const [gameCards, setGameCards] = useState<Flashcard[]>(() =>
-    isTooSmall ? [] : shuffle(deck.cards).slice(0, 10)
-  );
-  const [cardIndex, setCardIndex] = useState(0);
-  const [orbs, setOrbs] = useState<OrbOption[]>(() => {
-    if (isTooSmall) return [];
-    const initialSnake = createInitialSnake();
-    const firstCard = gameCards[0] ?? deck.cards[0]!;
-    return buildOrbsForCard(firstCard, deck.cards, initialSnake, {
-      col: 1,
-      row: 0,
-    });
-  });
-  const [showCorrectRing, setShowCorrectRing] = useState(false);
-  const [hasStarted, setHasStarted] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const [isFinished, setIsFinished] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [wrongPicks, setWrongPicks] = useState(0);
-  const [cardWrongPicks, setCardWrongPicks] = useState<Record<string, number>>(
-    () => {
-      const init: Record<string, number> = {};
-      for (const c of gameCards) {
-        init[c.id] = 0;
-      }
-      return init;
-    }
-  );
-  const [startedAtMs, setStartedAtMs] = useState<number | null>(null);
-  const [finishedAtMs, setFinishedAtMs] = useState<number | null>(null);
+  const [run, setRun] = useState<RunState>(() => newRun(deck));
+  const [grid, setGrid] = useState<Grid | null>(null);
+  const [boardCards, setBoardCards] = useState<BoardCard[]>([]);
+  const [started, setStarted] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [pendingMiss, setPendingMiss] = useState<PendingMiss | null>(null);
+  const [soundOn, setSoundOn] = useState(true);
+  const [headCell, setHeadCell] = useState<Cell | null>(null);
+  const [headDir, setHeadDir] = useState<Dir>(RIGHT);
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [cellSize, setCellSize] = useState(22);
+  const runRef = useRef(run);
+  const gridRef = useRef<Grid | null>(null);
+  const cardsRef = useRef<BoardCard[]>([]);
+  const snakeRef = useRef<Cell[]>([]);
+  const prevSnakeRef = useRef<Cell[]>([]);
+  const dirRef = useRef<Dir>(RIGHT);
+  const queueRef = useRef<Dir[]>([]);
+  const holdRef = useRef(false);   // a card is resolving: check or x showing, or the sheet is open
+  const startedRef = useRef(false);
+  const postedRef = useRef(false);
+  const soundRef = useRef(soundOn);
+  const reducedRef = useRef(reduced);
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Mutable simulation state for fixed-tick loop
-  const snakeRef = useRef<Cell[]>(createInitialSnake());
-  const dirRef = useRef<Direction>({ col: 1, row: 0 });
-  const nextDirRef = useRef<Direction>({ col: 1, row: 0 });
-  const orbsRef = useRef<OrbOption[]>(orbs);
-  const showCorrectRingRef = useRef<boolean>(showCorrectRing);
-  const cardIndexRef = useRef<number>(cardIndex);
-  const gameCardsRef = useRef<Flashcard[]>(gameCards);
-  const hasStartedRef = useRef<boolean>(hasStarted);
-  const isPausedRef = useRef<boolean>(isPaused);
-  const isFinishedRef = useRef<boolean>(isFinished);
-  const soundEnabledRef = useRef<boolean>(soundEnabled);
-  const headPulseUntilRef = useRef<number>(0);
-  const paletteRef = useRef<ThemePalette>(readThemePalette());
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const running = started && !paused && !finished && !pendingMiss;
+  const runningRef = useRef(running);
 
-  // Mirror latest state into refs after commit so timers and listeners read current values.
   useLayoutEffect(() => {
-    orbsRef.current = orbs;
-    showCorrectRingRef.current = showCorrectRing;
-    cardIndexRef.current = cardIndex;
-    gameCardsRef.current = gameCards;
-    hasStartedRef.current = hasStarted;
-    isPausedRef.current = isPaused;
-    isFinishedRef.current = isFinished;
-    soundEnabledRef.current = soundEnabled;
+    reducedRef.current = reduced;
+    runRef.current = run;
+    gridRef.current = grid;
+    soundRef.current = soundOn;
+    runningRef.current = running;
   });
 
-  // Read theme.css variables on mount and when prefers-color-scheme changes
-  useEffect(() => {
-    paletteRef.current = readThemePalette();
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleChange = () => {
-      paletteRef.current = readThemePalette();
-    };
-    mq.addEventListener("change", handleChange);
-    return () => mq.removeEventListener("change", handleChange);
+  const setCards = useCallback((next: BoardCard[]) => {
+    cardsRef.current = next;
+    setBoardCards(next);
   }, []);
 
-  // Compute responsive cell size to fit available width (with 16px side padding) and viewport height
-  useEffect(() => {
-    const updateSize = () => {
-      const containerWidth =
-        containerRef.current?.clientWidth ??
-        Math.min(window.innerWidth - 32, 360);
-      const maxWidthCell = Math.floor(containerWidth / GRID_COLS);
-      const availableHeight = Math.max(260, window.innerHeight - 255);
-      const maxHeightCell = Math.floor(availableHeight / GRID_ROWS);
-      const computed = Math.max(14, Math.min(maxWidthCell, maxHeightCell, 24));
-      setCellSize(computed);
-    };
-    updateSize();
-    window.addEventListener("resize", updateSize);
-    return () => window.removeEventListener("resize", updateSize);
-  }, []);
+  /** Deals the three answer cards for the card at `index`. */
+  const deal = useCallback((index: number) => {
+    const g = gridRef.current;
+    const target = runRef.current.cards[index];
+    if (!g || !target) return;
+    setCards(placeCards(pickAnswers(target, deck.cards), target.id, snakeRef.current, dirRef.current, g, !startedRef.current));
+  }, [deck.cards, setCards]);
 
-  const handleDirectionInput = useCallback((requested: Direction) => {
-    if (isFinishedRef.current) return;
-    initAudio();
-
-    const current = dirRef.current;
-    const isReversal =
-      requested.col === -current.col && requested.row === -current.row;
-
-    if (!hasStartedRef.current) {
-      hasStartedRef.current = true;
-      setHasStarted(true);
-      setStartedAtMs((prev) => prev ?? Date.now());
-      if (!isReversal) {
-        dirRef.current = requested;
-        nextDirRef.current = requested;
-      }
-      hapticFeedback("light");
-      playTap(soundEnabledRef.current);
-      return;
-    }
-
-    if (isPausedRef.current) return;
-    if (isReversal) return;
-
-    if (
-      requested.col !== nextDirRef.current.col ||
-      requested.row !== nextDirRef.current.row
-    ) {
-      nextDirRef.current = requested;
-      hapticFeedback("light");
-      playTap(soundEnabledRef.current);
-    }
-  }, []);
-
-  // Keyboard controls (Arrow keys + WASD)
-  useEffect(() => {
-    if (isTooSmall || isFinished) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
-        e.preventDefault();
-        handleDirectionInput({ col: 0, row: -1 });
-      } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
-        e.preventDefault();
-        handleDirectionInput({ col: 0, row: 1 });
-      } else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
-        e.preventDefault();
-        handleDirectionInput({ col: -1, row: 0 });
-      } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
-        e.preventDefault();
-        handleDirectionInput({ col: 1, row: 0 });
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleDirectionInput, isFinished, isTooSmall]);
-
-  // Fixed-tick simulation + Canvas 2D rendering loop
-  useEffect(() => {
-    if (isTooSmall || isFinished) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    const logicalWidth = GRID_COLS * cellSize;
-    const logicalHeight = GRID_ROWS * cellSize;
-    canvas.width = logicalWidth * dpr;
-    canvas.height = logicalHeight * dpr;
-    canvas.style.width = `${logicalWidth}px`;
-    canvas.style.height = `${logicalHeight}px`;
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    let accumulator = 0;
-
-    const stepTick = (now: number) => {
-      const snake = [...snakeRef.current];
-      const dir = nextDirRef.current;
-      dirRef.current = dir;
-
-      const head = snake[0]!;
-      const nextHead: Cell = {
-        col: (head.col + dir.col + GRID_COLS) % GRID_COLS,
-        row: (head.row + dir.row + GRID_ROWS) % GRID_ROWS,
-      };
-
-      const activeOrbs = orbsRef.current;
-      const hitOrb = activeOrbs.find(
-        (orb) =>
-          !orb.eaten && orb.col === nextHead.col && orb.row === nextHead.row
-      );
-
-      if (hitOrb) {
-        if (hitOrb.isCorrect) {
-          // Correct orb: snake grows by 1, success haptic + match sound, head pulse, next card
-          const grownSnake = [nextHead, ...snake];
-          snakeRef.current = grownSnake;
-          hapticFeedback("success");
-          playMatch(soundEnabledRef.current);
-
-          const reduced = window.matchMedia(
-            "(prefers-reduced-motion: reduce)"
-          ).matches;
-          if (!reduced) {
-            headPulseUntilRef.current = now + 220;
-          }
-
-          const nextIdx = cardIndexRef.current + 1;
-          const cards = gameCardsRef.current;
-          if (nextIdx >= cards.length) {
-            isFinishedRef.current = true;
-            setFinishedAtMs(Date.now());
-            setIsFinished(true);
-          } else {
-            const nextCard = cards[nextIdx]!;
-            const nextOrbs = buildOrbsForCard(
-              nextCard,
-              deck.cards,
-              grownSnake,
-              dir
-            );
-            cardIndexRef.current = nextIdx;
-            orbsRef.current = nextOrbs;
-            showCorrectRingRef.current = false;
-            setCardIndex(nextIdx);
-            setOrbs(nextOrbs);
-            setShowCorrectRing(false);
-          }
-          return;
-        }
-
-        // Wrong orb: snake shrinks by 1 (never below 3), warning haptic + miss sound,
-        // orb disappears, chip struck through, correct orb gets 2px accent ring
-        const movedSnake = [nextHead, ...snake.slice(0, -1)];
-        const shrunkSnake =
-          movedSnake.length > 3 ? movedSnake.slice(0, -1) : movedSnake;
-        snakeRef.current = shrunkSnake;
-
-        hapticFeedback("warning");
-        playMiss(soundEnabledRef.current);
-
-        const currentCard = gameCardsRef.current[cardIndexRef.current];
-        const updatedOrbs = activeOrbs.map((o) =>
-          o.letter === hitOrb.letter ? { ...o, eaten: true } : o
-        );
-        orbsRef.current = updatedOrbs;
-        showCorrectRingRef.current = true;
-        setOrbs(updatedOrbs);
-        setShowCorrectRing(true);
-        setWrongPicks((prev) => prev + 1);
-        if (currentCard) {
-          setCardWrongPicks((prev) => ({
-            ...prev,
-            [currentCard.id]: (prev[currentCard.id] ?? 0) + 1,
-          }));
-        }
+  // Measure the table once per run: a fixed number of rows, a cell that fits the board.
+  useLayoutEffect(() => {
+    if (tooSmall || finished) return;
+    const board = boardRef.current;
+    if (!board) return;
+    const measure = () => {
+      const w = board.clientWidth;
+      const h = board.clientHeight;
+      if (w === 0 || h === 0) return;
+      const prev = gridRef.current;
+      if (prev) {
+        const cell = Math.min(w / prev.cols, h / prev.rows);
+        if (Math.abs(cell - prev.cell) > 0.5) setGrid({ ...prev, cell });
         return;
       }
-
-      // Normal step
-      snakeRef.current = [nextHead, ...snake.slice(0, -1)];
+      const cols = Math.max(12, Math.floor(w / CELL_TARGET));
+      const cell = w / cols;
+      const rows = Math.max(CARD_H * 3 + 4, Math.floor(h / cell));
+      const g = { cols, rows, cell: Math.min(cell, h / rows) };
+      gridRef.current = g;
+      snakeRef.current = initialSnake(g);
+      prevSnakeRef.current = snakeRef.current;
+      dirRef.current = RIGHT;
+      setHeadCell(snakeRef.current[0]!);
+      setGrid(g);
+      deal(runRef.current.index);
     };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(board);
+    return () => ro.disconnect();
+  }, [deal, finished, tooSmall]);
 
-    const draw = (now: number) => {
-      const palette = paletteRef.current;
+  const finishCard = useCallback(() => {
+    const nextIndex = runRef.current.index + 1;
+    if (nextIndex >= runRef.current.cards.length) {
+      setRun((prev) => ({ ...prev, index: nextIndex, finishedAt: Date.now() }));
+      setFinished(true);
+      return;
+    }
+    runRef.current = { ...runRef.current, index: nextIndex };
+    setRun((prev) => ({ ...prev, index: nextIndex }));
+    deal(nextIndex);
+    holdRef.current = false;
+  }, [deal]);
+
+  /** The head just entered an answer card. */
+  const eat = useCallback((hit: BoardCard) => {
+    holdRef.current = true;
+    const target = runRef.current.cards[runRef.current.index];
+    if (!target) return;
+    if (hit.isCorrect) {
+      hapticFeedback("success");
+      playMatch(soundRef.current);
+      setCards(cardsRef.current.map((c) => (c === hit ? { ...c, state: "hit" } : c)));
+      window.setTimeout(finishCard, reducedRef.current ? 250 : HIT_HOLD_MS);
+      return;
+    }
+    hapticFeedback("warning");
+    playMiss(soundRef.current);
+    setCards(cardsRef.current.map((c) => (c === hit ? { ...c, state: "miss" } : c)));
+    setRun((prev) => ({
+      ...prev,
+      wrongPicks: prev.wrongPicks + 1,
+      wrongByCard: { ...prev.wrongByCard, [target.id]: (prev.wrongByCard[target.id] ?? 0) + 1 },
+    }));
+    const pick = deck.cards.find((c) => c.id === hit.cardId);
+    window.setTimeout(() => {
+      if (pick) setPendingMiss({ answer: target, pick });
+      else holdRef.current = false;
+    }, MISS_HOLD_MS);
+  }, [deck.cards, finishCard, setCards]);
+
+  const step = useCallback(() => {
+    const g = gridRef.current;
+    const snake = snakeRef.current;
+    const head = snake[0];
+    if (!g || !head) return;
+    const next = queueRef.current.shift();
+    if (next) {
+      dirRef.current = next;
+      setHeadDir(next);
+    }
+    const d = dirRef.current;
+    const nh = { col: (head.col + d.col + g.cols) % g.cols, row: (head.row + d.row + g.rows) % g.rows };
+    const hit = cardAt(cardsRef.current, nh);
+    prevSnakeRef.current = snake;
+    // A right answer adds one cell to the strip; nothing takes length away.
+    snakeRef.current = hit?.isCorrect ? [nh, ...snake] : [nh, ...snake.slice(0, -1)];
+    setHeadCell(nh);
+    if (hit) eat(hit);
+  }, [eat]);
+
+  // Game clock and drawing. Fixed 6 steps a second; the strip glides between cells each frame.
+  useEffect(() => {
+    if (tooSmall || finished || !grid) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = grid.cols * grid.cell;
+    const h = grid.rows * grid.cell;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    let palette = readPalette(canvas);
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onScheme = () => { palette = readPalette(canvas); };
+    mq.addEventListener("change", onScheme);
+
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    const c = grid.cell;
+
+    const draw = () => {
+      const moving = runningRef.current && !holdRef.current;
+      const t = moving ? acc / TICK_MS : 1;
+      const cur = snakeRef.current;
+      const prev = prevSnakeRef.current;
+      // The strip runs through its cells; only the two ends move between cells, so a turn
+      // stays a square fold instead of cutting the corner.
+      const at = (cell: Cell) => ({ x: Math.round((cell.col + 0.5) * c), y: Math.round((cell.row + 0.5) * c) });
+      const lerp = (from: Cell, to: Cell) => {
+        if (Math.abs(from.col - to.col) > 1 || Math.abs(from.row - to.row) > 1) return at(to);
+        return { x: Math.round((from.col + (to.col - from.col) * t + 0.5) * c), y: Math.round((from.row + (to.row - from.row) * t + 0.5) * c) };
+      };
+      const pts: { x: number; y: number }[] = [];
+      if (cur[0]) pts.push(lerp(prev[0] ?? cur[0], cur[0]));
+      for (let i = 1; i < cur.length; i += 1) pts.push(at(cur[i]!));
+      const grew = cur.length > prev.length;
+      const oldTail = prev[prev.length - 1];
+      const tail = cur[cur.length - 1];
+      if (!grew && oldTail && tail && cur.length > 1) pts.push(lerp(oldTail, tail));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const n = pts.length;
+      const W = c * 0.7;
+      const broken = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) > c * 1.5 || Math.abs(a.y - b.y) > c * 1.5;
+      // One continuous paper strip with square folds at the turns.
+      const path = (dy: number) => {
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const q = pts[i - 1];
+          if (!q || broken(q, p)) ctx.moveTo(p.x, p.y + dy);
+          else ctx.lineTo(p.x, p.y + dy);
+        });
+      };
+      ctx.lineJoin = "miter";
+      ctx.lineCap = "square";
+      ctx.lineWidth = W;
       ctx.save();
-      ctx.scale(dpr, dpr);
-
-      // Board background
-      ctx.fillStyle = palette.card;
-      ctx.fillRect(0, 0, logicalWidth, logicalHeight);
-
-      // 1px grid lines
-      ctx.strokeStyle = palette.border;
-      ctx.lineWidth = 1;
-      for (let c = 1; c < GRID_COLS; c += 1) {
-        const x = c * cellSize + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, logicalHeight);
-        ctx.stroke();
-      }
-      for (let r = 1; r < GRID_ROWS; r += 1) {
-        const y = r * cellSize + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(logicalWidth, y);
-        ctx.stroke();
-      }
-
-      // Orbs: circles filling 80% of cell (radius = 0.4 * cellSize)
-      const orbRadius = cellSize * 0.4;
-      for (const orb of orbsRef.current) {
-        if (orb.eaten) continue;
-        const cx = (orb.col + 0.5) * cellSize;
-        const cy = (orb.row + 0.5) * cellSize;
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, orbRadius, 0, Math.PI * 2);
-        ctx.fillStyle = palette.bg;
-        ctx.fill();
-
-        if (showCorrectRingRef.current && orb.isCorrect) {
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = palette.accent;
-        } else {
-          ctx.lineWidth = 1.5;
-          ctx.strokeStyle = palette.border;
-        }
-        ctx.stroke();
-
-        ctx.fillStyle = palette.text;
-        ctx.font = `700 ${Math.max(11, Math.round(cellSize * 0.5))}px system-ui, -apple-system, sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(orb.letter, cx, cy + 0.5);
-      }
-
-      // Snake segments: body in --game-text, head in --game-accent
-      const snake = snakeRef.current;
-      for (let i = snake.length - 1; i >= 0; i -= 1) {
-        const seg = snake[i]!;
-        const isHead = i === 0;
-        const pad = 2;
-        let x = seg.col * cellSize + pad;
-        let y = seg.row * cellSize + pad;
-        let w = cellSize - pad * 2;
-        let h = cellSize - pad * 2;
-
-        if (isHead && now < headPulseUntilRef.current) {
-          const grow = cellSize * 0.12;
-          x -= grow;
-          y -= grow;
-          w += grow * 2;
-          h += grow * 2;
-        }
-
-        ctx.fillStyle = isHead ? palette.accent : palette.text;
-        ctx.beginPath();
-        ctx.roundRect(x, y, w, h, 4);
-        ctx.fill();
-      }
-
+      ctx.shadowColor = palette.shadow;
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 4;
+      ctx.strokeStyle = palette.edge;
+      path(3);
+      ctx.stroke();
       ctx.restore();
+      ctx.strokeStyle = palette.strip;
+      path(0);
+      ctx.stroke();
+      // Every other fold sits a shade lower, and a crease marks where each fold meets the next.
+      ctx.lineCap = "butt";
+      ctx.strokeStyle = palette.fold;
+      for (let i = 1; i < n; i += 2) {
+        const a = pts[i - 1]!;
+        const b = pts[i]!;
+        if (broken(a, b)) continue;
+        ctx.beginPath(); ctx.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2); ctx.lineTo(b.x, b.y);
+        const nb = pts[i + 1];
+        if (nb && !broken(b, nb)) ctx.lineTo((b.x + nb.x) / 2, (b.y + nb.y) / 2);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = palette.edge;
+      ctx.lineWidth = 1;
+      for (let i = 1; i < n; i += 1) {
+        const a = pts[i - 1]!;
+        const b = pts[i]!;
+        if (broken(a, b)) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1) continue;
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        const nx = (-dy / len) * (W / 2);
+        const ny = (dx / len) * (W / 2);
+        ctx.beginPath(); ctx.moveTo(mx - nx, my - ny); ctx.lineTo(mx + nx, my + ny); ctx.stroke();
+      }
+      // Head: a folded rust point, like the nose of a paper plane, aimed where the strip goes.
+      const hp = pts[0];
+      if (hp) {
+        const d = queueRef.current[0] && !startedRef.current ? queueRef.current[0] : dirRef.current;
+        ctx.save();
+        ctx.translate(hp.x, hp.y);
+        ctx.rotate(Math.atan2(d.row, d.col));
+        const L = c * 0.62;
+        const B = W * 0.72;
+        const dart = (dy: number) => {
+          ctx.beginPath();
+          ctx.moveTo(-c * 0.2, -B + dy);
+          ctx.lineTo(L, dy);
+          ctx.lineTo(-c * 0.2, B + dy);
+          ctx.closePath();
+        };
+        ctx.fillStyle = palette.edge;
+        ctx.translate(0, 0);
+        dart(2);
+        ctx.fill();
+        ctx.fillStyle = palette.head;
+        dart(0);
+        ctx.fill();
+        ctx.fillStyle = palette.headShade;
+        ctx.beginPath(); ctx.moveTo(-c * 0.2, 0); ctx.lineTo(L, 0); ctx.lineTo(-c * 0.2, B); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = palette.onHead;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(-c * 0.2, 0); ctx.lineTo(L, 0); ctx.stroke();
+        ctx.restore();
+      }
     };
 
     const loop = (now: number) => {
-      const dt = Math.min(now - lastTime, 100);
-      lastTime = now;
-
-      if (
-        hasStartedRef.current &&
-        !isPausedRef.current &&
-        !isFinishedRef.current
-      ) {
-        accumulator += dt;
-        while (accumulator >= TICK_MS) {
-          accumulator -= TICK_MS;
-          stepTick(now);
-          if (isFinishedRef.current) break;
+      const dt = Math.min(100, now - last);
+      last = now;
+      if (runningRef.current && !holdRef.current) {
+        // At most one step per frame: after a stall the strip catches up gradually instead of
+        // jumping cells, so no queued turn is skipped.
+        acc = Math.min(acc + dt, TICK_MS * 2);
+        if (acc >= TICK_MS) {
+          acc -= TICK_MS;
+          step();
         }
+        if (holdRef.current) acc = 0;
       }
+      draw();
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      mq.removeEventListener("change", onScheme);
+    };
+  }, [finished, grid, step, tooSmall]);
 
-      draw(now);
-      if (!isFinishedRef.current) {
-        rafId = window.requestAnimationFrame(loop);
+  /** Steering: queues a turn (two at most, so a quick double turn lands). Reversals are ignored. */
+  const steer = useCallback((d: Dir) => {
+    if (finished || pendingMiss || !gridRef.current) return;
+    initAudio();
+    const lastDir = queueRef.current[queueRef.current.length - 1] ?? dirRef.current;
+    const reversal = d.col === -lastDir.col && d.row === -lastDir.row;
+    const same = d.col === lastDir.col && d.row === lastDir.row;
+    if (!startedRef.current) {
+      startedRef.current = true;
+      setStarted(true);
+      setRun((prev) => ({ ...prev, startedAt: prev.startedAt ?? Date.now() }));
+      if (!reversal) dirRef.current = d;
+      hapticFeedback("light");
+      playTap(soundRef.current);
+      return;
+    }
+    if (paused || reversal || same || queueRef.current.length >= 2) return;
+    queueRef.current.push(d);
+    hapticFeedback("light");
+    playTap(soundRef.current);
+  }, [finished, paused, pendingMiss]);
+
+  // Keyboard: arrows and WASD steer; Space or P pauses.
+  useEffect(() => {
+    if (tooSmall || finished) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (pendingMiss) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      const k = e.key;
+      const map: Record<string, Dir> = {
+        ArrowUp: { col: 0, row: -1 }, w: { col: 0, row: -1 }, W: { col: 0, row: -1 },
+        ArrowDown: { col: 0, row: 1 }, s: { col: 0, row: 1 }, S: { col: 0, row: 1 },
+        ArrowLeft: { col: -1, row: 0 }, a: { col: -1, row: 0 }, A: { col: -1, row: 0 },
+        ArrowRight: { col: 1, row: 0 }, d: { col: 1, row: 0 }, D: { col: 1, row: 0 },
+      };
+      const dir = map[k];
+      if (dir) {
+        e.preventDefault();
+        steer(dir);
+      } else if ((k === " " && target?.tagName !== "BUTTON") || k === "p" || k === "P") {
+        if (!startedRef.current) return;
+        e.preventDefault();
+        setPaused((v) => !v);
+      } else if (k === "Escape" && paused) {
+        e.preventDefault();
+        setPaused(false);
       }
     };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [finished, paused, pendingMiss, steer, tooSmall]);
 
-    rafId = window.requestAnimationFrame(loop);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [cellSize, deck.cards, isFinished, isTooSmall]);
-
-  const handleRestart = () => {
-    initAudio();
-    hapticFeedback("light");
-    playTap(soundEnabled);
-
-    const nextCards = shuffle(deck.cards).slice(0, 10);
-    const initialSnake = createInitialSnake();
-    const initialDir = { col: 1, row: 0 };
-    const firstOrbs = buildOrbsForCard(
-      nextCards[0]!,
-      deck.cards,
-      initialSnake,
-      initialDir
-    );
-    const initialWrongMap: Record<string, number> = {};
-    for (const c of nextCards) {
-      initialWrongMap[c.id] = 0;
+  /** A swipe turns that way; a tap turns toward the tapped side of the head. */
+  const onPointerUp = (e: React.PointerEvent) => {
+    const s = pointerRef.current;
+    pointerRef.current = null;
+    if (!s) return;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    if (Math.hypot(dx, dy) >= 24) {
+      steer(Math.abs(dx) > Math.abs(dy) ? { col: Math.sign(dx), row: 0 } : { col: 0, row: Math.sign(dy) });
+      return;
     }
-
-    snakeRef.current = initialSnake;
-    dirRef.current = initialDir;
-    nextDirRef.current = initialDir;
-    orbsRef.current = firstOrbs;
-    showCorrectRingRef.current = false;
-    cardIndexRef.current = 0;
-    gameCardsRef.current = nextCards;
-    hasStartedRef.current = false;
-    isPausedRef.current = false;
-    isFinishedRef.current = false;
-
-    setGameCards(nextCards);
-    setCardIndex(0);
-    setOrbs(firstOrbs);
-    setShowCorrectRing(false);
-    setHasStarted(false);
-    setIsPaused(false);
-    setIsFinished(false);
-    setWrongPicks(0);
-    setCardWrongPicks(initialWrongMap);
-    setStartedAtMs(null);
-    setFinishedAtMs(null);
+    const g = gridRef.current;
+    const head = snakeRef.current[0];
+    const canvas = canvasRef.current;
+    if (!g || !head || !canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const hx = rect.left + (head.col + 0.5) * g.cell;
+    const hy = rect.top + (head.row + 0.5) * g.cell;
+    const tx = e.clientX - hx;
+    const ty = e.clientY - hy;
+    const cur = queueRef.current[queueRef.current.length - 1] ?? dirRef.current;
+    if (!startedRef.current) {
+      steer(Math.abs(tx) > Math.abs(ty) ? { col: Math.sign(tx) || 1, row: 0 } : { col: 0, row: Math.sign(ty) || 1 });
+    } else if (cur.col !== 0) {
+      if (Math.abs(ty) > g.cell / 2) steer({ col: 0, row: Math.sign(ty) });
+    } else if (Math.abs(tx) > g.cell / 2) {
+      steer({ col: Math.sign(tx), row: 0 });
+    }
   };
 
-  const resultPayload: AnswerSnakeResult | null = isFinished
-    ? (() => {
-        const totalCards = gameCards.length;
-        // Both are set before isFinished flips; the fallbacks only keep types total.
-        const endMs = finishedAtMs ?? startedAtMs ?? 0;
-        const startMs = startedAtMs ?? endMs;
-        const durationMs = Math.max(0, endMs - startMs);
-        const denom = totalCards + wrongPicks;
-        const accuracy =
-          denom > 0 ? Math.round((totalCards / denom) * 100) / 100 : 1;
-        const perCard = gameCards.map((c) => {
-          const wp = cardWrongPicks[c.id] ?? 0;
-          return {
-            cardId: c.id,
-            wrongPicks: wp,
-            correctFirstTry: wp === 0,
-          };
-        });
-        const reviewCardIds = perCard
-          .filter((item) => item.wrongPicks >= 1)
-          .map((item) => item.cardId);
+  const restart = () => {
+    initAudio();
+    hapticFeedback("light");
+    playTap(soundOn);
+    postedRef.current = false;
+    holdRef.current = false;
+    startedRef.current = false;
+    queueRef.current = [];
+    gridRef.current = null;
+    setGrid(null);
+    setCards([]);
+    const r = newRun(deck);
+    runRef.current = r;
+    setRun(r);
+    setStarted(false);
+    setPaused(false);
+    setFinished(false);
+    setPendingMiss(null);
+  };
 
-        return {
-          gameId: "answer_snake",
-          noteId: deck.noteId,
-          profileId: deck.profileId,
-          startedAt: new Date(startMs).toISOString(),
-          finishedAt: new Date(endMs).toISOString(),
-          durationMs,
-          totalCards,
-          wrongPicks,
-          accuracy,
-          perCard,
-          reviewCardIds,
-        };
-      })()
-    : null;
+  if (tooSmall) return <EmptyState minCards={MIN_CARDS} onDone={closeGame} />;
 
-  const animatedCards = useCountUp(resultPayload?.totalCards ?? 0, isFinished);
-  const animatedWrong = useCountUp(resultPayload?.wrongPicks ?? 0, isFinished);
-  const animatedTime = useCountUp(resultPayload?.durationMs ?? 0, isFinished);
-
-  if (isTooSmall) {
+  if (finished) {
+    const result = buildAnswerSnakeResult(run, deck);
+    const sendOnce = () => {
+      if (postedRef.current) return;
+      postedRef.current = true;
+      postResult(result);
+    };
     return (
-      <main className="min-h-dvh bg-[var(--game-bg)] text-[var(--game-text)] font-[system-ui,-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif] px-4 py-6 flex flex-col justify-between">
-        <div className="max-w-lg mx-auto w-full pt-12 text-center">
-          <h1 className="text-[17px] font-semibold">
-            Add at least 4 flashcards to play
-          </h1>
-        </div>
-        <div className="max-w-lg mx-auto w-full pb-4">
-          <button
-            type="button"
-            onClick={closeGame}
-            className="w-full h-12 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] text-[15px] font-semibold"
-          >
-            Done
-          </button>
-        </div>
-      </main>
+      <Results
+        firstTry={result.perCard.filter((p) => p.correctFirstTry).length}
+        total={result.totalCards}
+        anyMiss={result.wrongPicks > 0}
+        reviewCards={run.cards.filter((c) => result.reviewCardIds.includes(c.id))}
+        onQuiz={(ids) => { hapticFeedback("light"); sendOnce(); requestQuiz(ids); }}
+        onPlayAgain={restart}
+        onDone={() => { hapticFeedback("light"); sendOnce(); closeGame(); }}
+      />
     );
   }
 
-  if (isFinished && resultPayload) {
-    const reviewCards = gameCards.filter((c) =>
-      resultPayload.reviewCardIds.includes(c.id)
-    );
-    const titleText =
-      resultPayload.accuracy >= 0.8 ? "Nice work" : "All done";
-
-    return (
-      <main className="min-h-dvh bg-[var(--game-bg)] text-[var(--game-text)] font-[system-ui,-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif] px-4 py-6">
-        <div className="max-w-2xl mx-auto w-full flex flex-col gap-6">
-          {/* Decorative 96px mascot: celebrate when the heading says Nice work (accuracy 0.8+), think otherwise. */}
-          {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size decorative art; next/image adds nothing here */}
-          <img
-            src={
-              resultPayload.accuracy >= 0.8
-                ? "/mascot/quizliai_mascot_celebrate.webp"
-                : "/mascot/quizliai_mascot_think.webp"
-            }
-            alt=""
-            className="h-24 w-auto object-contain self-start"
-          />
-
-          <h1
-            aria-live="polite"
-            className="text-2xl font-semibold tracking-tight"
-          >
-            {titleText}
-          </h1>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3">
-              <div className="text-[13px] text-[var(--game-text-muted)]">
-                Cards
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">
-                {animatedCards}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3">
-              <div className="text-[13px] text-[var(--game-text-muted)]">
-                Wrong picks
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">
-                {animatedWrong}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3">
-              <div className="text-[13px] text-[var(--game-text-muted)]">
-                Time
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">
-                {formatTimer(animatedTime)}
-              </div>
-            </div>
-          </div>
-
-          {reviewCards.length > 0 ? (
-            <section className="flex flex-col gap-3">
-              <h2 className="text-[17px] font-semibold">Worth another look</h2>
-              <div className="flex flex-col gap-2.5">
-                {reviewCards.map((card) => (
-                  <div
-                    key={card.id}
-                    className="rounded-2xl bg-[var(--game-card)] border border-[var(--game-border)] p-3.5 flex flex-col gap-1"
-                  >
-                    <div className="text-[15px] font-semibold">{card.term}</div>
-                    <div className="text-[15px] font-normal text-[var(--game-text-muted)]">
-                      {card.definition}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <button
-              type="button"
-              onClick={handleRestart}
-              className="h-12 rounded-full border border-[var(--game-accent)] bg-[var(--game-card)] text-[var(--game-accent-text)] text-[15px] font-semibold"
-            >
-              Play again
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                initAudio();
-                hapticFeedback("light");
-                playTap(soundEnabled);
-                postResult(resultPayload);
-                closeGame();
-              }}
-              className="h-12 rounded-full bg-[var(--game-accent)] text-[var(--game-on-accent)] text-[15px] font-semibold"
-            >
-              Done
-            </button>
-          </div>
-        </div>
-      </main>
-    );
-  }
-
-  const currentCard = gameCards[cardIndex];
-  const progressPct =
-    gameCards.length > 0
-      ? Math.round((cardIndex / gameCards.length) * 100)
-      : 0;
+  const card = run.cards[run.index];
+  const total = run.cards.length;
+  const live = boardCards.filter((c) => c.state !== "gone");
 
   return (
-    <main className="min-h-dvh bg-[var(--game-bg)] text-[var(--game-text)] font-[system-ui,-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,sans-serif] px-4 py-2">
-      <div
-        ref={containerRef}
-        className="max-w-md mx-auto w-full flex flex-col gap-2"
-      >
-        <header className="grid grid-cols-3 items-center gap-2 min-h-[32px]">
-          <h1 className="truncate text-[14px] font-semibold">
-            <span className="sr-only">Answer Snake: </span>{deck.title}
-          </h1>
-          <div className="text-center text-[13px] text-[var(--game-text-muted)] whitespace-nowrap tabular-nums">
-            Card {cardIndex + 1} of {gameCards.length}
-          </div>
-          <div className="flex items-center justify-end gap-1.5">
-            <button
-              type="button"
-              aria-label={soundEnabled ? "Mute sound" : "Unmute sound"}
-              aria-pressed={soundEnabled}
-              onClick={() => {
-                initAudio();
-                setSoundEnabled((prev) => !prev);
-              }}
-              className="min-h-[32px] px-2.5 rounded-full border border-[var(--game-border)] bg-[var(--game-card)] text-[var(--game-text)] text-[12px] font-semibold"
-            >
-              {soundEnabled ? "Sound" : "Muted"}
-            </button>
-            <button
-              type="button"
-              aria-pressed={isPaused}
-              onClick={() => {
-                initAudio();
-                hapticFeedback("light");
-                playTap(soundEnabled);
-                setIsPaused((prev) => !prev);
-              }}
-              className="min-h-[32px] px-2.5 rounded-full border border-[var(--game-border)] bg-[var(--game-card)] text-[var(--game-text)] text-[12px] font-semibold"
-            >
-              {isPaused ? "Resume" : "Pause"}
-            </button>
-          </div>
-        </header>
+    <div className="qg-root qg-root--scene as" lang="en">
+      <Scene />
+      <div className="qg-stage as-stage" inert={pendingMiss || paused ? true : undefined}>
+        <GameBar
+          title="Answer Snake"
+          position={`Card ${Math.min(run.index + 1, total)} of ${total}`}
+          progress={total > 0 ? run.index / total : 0}
+          soundOn={soundOn}
+          onToggleSound={() => setSoundOn((v) => !v)}
+          onClose={closeGame}
+          paused={paused}
+          onTogglePause={started ? () => setPaused((v) => !v) : undefined}
+        />
 
-        <div
-          role="progressbar"
-          aria-label="Progress"
-          aria-valuenow={progressPct}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          className="h-1 w-full rounded-full bg-[var(--game-border)] overflow-hidden"
-        >
-          <div
-            style={{ width: `${progressPct}%` }}
-            className="h-full bg-[var(--game-accent)] motion-safe:transition-[width] motion-safe:duration-300"
-          />
+        <div className="qg-paper qr-prompt as-prompt" aria-live="polite">
+          <span className="qg-paper__rule" aria-hidden="true" />
+          <p className="qr-prompt__label">Steer into the term that means</p>
+          <p className="qr-prompt__def">{card?.definition}</p>
         </div>
 
-        {/* Prompt panel showing current card's definition in full + Live Right/Wrong Counters */}
-        <section
-          key={`prompt-${cardIndex}`}
-          className={`rounded-2xl bg-[var(--game-card)] border px-3 py-2 flex flex-col gap-1.5 ${
-            showCorrectRing
-              ? "border-[var(--game-miss)] game-anim-shake"
-              : "border-[var(--game-border)] game-anim-deal"
-          }`}
+        <div
+          className="as-board"
+          ref={boardRef}
+          role="group"
+          aria-label={`Answers on the table: ${live.map((c) => c.term).join(", ")}. Steer with the arrow keys or swipe.`}
+          onPointerDown={(e) => { pointerRef.current = { x: e.clientX, y: e.clientY }; }}
+          onPointerUp={onPointerUp}
+          onPointerCancel={() => { pointerRef.current = null; }}
         >
-          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
-            <div className="flex items-center gap-1.5">
-              <span
-                key={`snake-right-${cardIndex}`}
-                data-testid="counter-right"
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border tabular-nums ${
-                  cardIndex > 0
-                    ? "border-[var(--game-accent)] text-[var(--game-accent-text)] game-anim-bump"
-                    : "border-[var(--game-border)] text-[var(--game-text)]"
-                }`}
-              >
-                ✓ Right {cardIndex}
-              </span>
-              <span
-                key={`snake-wrong-${wrongPicks}`}
-                data-testid="counter-wrong"
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border tabular-nums ${
-                  wrongPicks > 0
-                    ? "border-[var(--game-miss)] text-[var(--game-text)] game-anim-shake"
-                    : "border-[var(--game-border)] text-[var(--game-text-muted)]"
-                }`}
-              >
-                ✗ Wrong {wrongPicks}
-              </span>
+          {grid ? (
+            <div
+              className="as-grid"
+              data-cols={grid.cols}
+              data-rows={grid.rows}
+              data-head={headCell ? `${headCell.col},${headCell.row}` : undefined}
+              data-dir={`${headDir.col},${headDir.row}`}
+              style={{
+                width: grid.cols * grid.cell,
+                height: grid.rows * grid.cell,
+                ["--cell" as string]: `${grid.cell}px`,
+              }}
+            >
+              {boardCards.map((b, i) => b.state === "gone" ? null : (
+                <div
+                  key={`${run.index}-${b.cardId}`}
+                  className="qg-paper as-card"
+                  data-state={b.state}
+                  data-col={b.col}
+                  data-row={b.row}
+                  data-w={CARD_W}
+                  data-h={CARD_H}
+                  aria-hidden="true"
+                  style={{
+                    left: b.col * grid.cell,
+                    top: b.row * grid.cell,
+                    width: CARD_W * grid.cell,
+                    height: CARD_H * grid.cell,
+                    ["--tilt" as string]: `${[-0.6, 0.5, -0.3][i % 3]}deg`,
+                    ["--i" as string]: i,
+                  }}
+                >
+                  <span className={`as-card__term${needsHyphens(b.term) ? " qg-hyphen" : ""}`} lang="en">{b.term}</span>
+                </div>
+              ))}
+              {/* The check or x sits above the strip, on the top corner away from where the point came in. */}
+              {boardCards.map((b) => {
+                if (b.state !== "hit" && b.state !== "miss") return null;
+                const fromRight = headCell ? headCell.col >= b.col + CARD_W / 2 : false;
+                const x = fromRight ? b.col * grid.cell + 6 : (b.col + CARD_W) * grid.cell - 30;
+                return (
+                  <span
+                    key={`badge-${b.cardId}`}
+                    className={`mf-badge as-badge mf-badge--${b.state === "hit" ? "hit" : "miss"}`}
+                    aria-hidden="true"
+                    style={{ left: x, top: b.row * grid.cell - 6 }}
+                  >
+                    {b.state === "hit" ? <CheckIcon /> : <CrossIcon />}
+                  </span>
+                );
+              })}
+              <canvas ref={canvasRef} className="as-snake" aria-hidden="true" />
+              {!started && headCell ? (
+                // A paper chip on the table just ahead of the point, until the first move.
+                <p className="as-hint" style={{ top: (headCell.row + 0.5) * grid.cell, left: (headCell.col + 1.4) * grid.cell }}>
+                  {isFinePointer() ? "Press an arrow key to start" : "Swipe or tap to turn"}
+                </p>
+              ) : null}
             </div>
-            <span className="text-[var(--game-text-muted)]">
-              Eat the matching orb
-            </span>
-          </div>
-          <p className="text-[14px] leading-snug break-words">
-            {currentCard?.definition}
-          </p>
-        </section>
-
-        {/* Board container */}
-        <div
-          onTouchStart={(e) => {
-            const touch = e.touches[0];
-            if (touch) {
-              touchStartRef.current = {
-                x: touch.clientX,
-                y: touch.clientY,
-              };
-            }
-          }}
-          onTouchEnd={(e) => {
-            const start = touchStartRef.current;
-            const touch = e.changedTouches[0];
-            if (!start || !touch) return;
-            const dx = touch.clientX - start.x;
-            const dy = touch.clientY - start.y;
-            if (Math.hypot(dx, dy) < 24) return;
-            if (Math.abs(dx) > Math.abs(dy)) {
-              handleDirectionInput({ col: dx > 0 ? 1 : -1, row: 0 });
-            } else {
-              handleDirectionInput({ col: 0, row: dy > 0 ? 1 : -1 });
-            }
-            touchStartRef.current = null;
-          }}
-          className="relative flex justify-center items-center select-none touch-none"
-        >
-          <canvas
-            ref={canvasRef}
-            className="rounded-2xl border border-[var(--game-border)] block"
-          />
-
-          {!hasStarted ? (
-            <button
-              type="button"
-              onClick={() => handleDirectionInput({ col: 1, row: 0 })}
-              className="absolute inset-0 flex items-center justify-center p-4 text-center"
-            >
-              <span className="rounded-full bg-[var(--game-card)] border border-[var(--game-border)] px-4 py-2 text-[14px] font-semibold text-[var(--game-text)]">
-                Swipe or use arrow keys to start
-              </span>
-            </button>
           ) : null}
-        </div>
 
-        {/* Three chips below the board showing A <term>, B <term>, C <term> */}
-        <div className="grid grid-cols-3 gap-2">
-          {orbs.map((orb) => {
-            const isHighlightedCorrect = showCorrectRing && orb.isCorrect;
-            return (
-              <div
-                key={`${cardIndex}-${orb.letter}-${orb.eaten ? "eaten" : "active"}`}
-                className={`rounded-xl bg-[var(--game-card)] px-2.5 py-2 text-[13px] leading-tight flex items-center gap-1.5 ${
-                  isHighlightedCorrect
-                    ? "border-2 border-[var(--game-accent)] game-anim-pop"
-                    : orb.eaten
-                      ? "border-2 border-[var(--game-miss)] game-anim-shake"
-                      : "border border-[var(--game-border)]"
-                } ${orb.eaten ? "line-through text-[var(--game-text-muted)]" : ""}`}
-              >
-                <span className="font-bold shrink-0">{orb.letter}</span>
-                <span className="truncate font-medium">{orb.term}</span>
-              </div>
-            );
-          })}
         </div>
       </div>
-    </main>
+
+      {paused && !pendingMiss ? (
+        <div className="qg-scrim qg-paused" role="dialog" aria-modal="true" aria-label="Paused">
+          <div className="qg-paper qg-paused__card">
+            <h2 className="qg-paused__title">Paused</h2>
+            <button type="button" className="qg-btn qg-btn--primary" autoFocus onClick={() => setPaused(false)}>
+              Resume
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingMiss ? (
+        <MissSheet
+          answerLabel={pendingMiss.answer.term}
+          pickLabel={pendingMiss.pick.term}
+          answerCard={pendingMiss.answer}
+          pickCard={pendingMiss.pick}
+          onExplainMore={requestExplain}
+          onContinue={() => {
+            // The wrong card leaves the table; the same definition stays until the strip finds it.
+            setCards(cardsRef.current.map((c) => (c.state === "miss" ? { ...c, state: "gone" } : c)));
+            setPendingMiss(null);
+            holdRef.current = false;
+          }}
+        />
+      ) : null}
+    </div>
   );
 }
