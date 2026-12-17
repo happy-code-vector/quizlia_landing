@@ -130,17 +130,17 @@ export function HomeView({
                   <ArrowRight aria-hidden="true" strokeWidth={2} className="size-4" />
                 </Link>
               </div>
-              <ul role="list" className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <ul role="list" className="divide-y divide-divider border-y border-divider">
                 {starterGuides.map((guide) => (
                   <li key={guide.slug} className="min-w-0">
                     <Link
                       href={`/study/${guide.slug}`}
-                      className="ds-card ds-card-link group flex h-full items-center justify-between gap-3 p-4 text-label"
+                      className="group flex min-h-14 items-center justify-between gap-4 py-3.5 text-label transition-colors hover:text-rust-on-tint"
                     >
                       <span className="min-w-0">
-                        <span className="block text-footnote font-semibold text-rust">{guide.subject}</span>
-                        <span className="mt-0.5 block truncate text-headline">{guide.title}</span>
-                        <span className="mt-1 block text-footnote text-supporting">
+                        <span className="block text-footnote font-semibold text-rust-on-tint">{guide.subject}</span>
+                        <span className="mt-0.5 block truncate text-headline transition-colors group-hover:text-rust-on-tint">{guide.title}</span>
+                        <span className="mt-0.5 block text-footnote text-supporting">
                           {guide.flashcards.length} flashcards · {guide.quiz.length} Q quiz
                         </span>
                       </span>

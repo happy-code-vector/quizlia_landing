@@ -29,16 +29,17 @@ export function TopicCard({ topic, onDelete, onRename, onMove }: TopicCardProps)
     : null;
 
   return (
-    <div className="group bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl shadow-sm hover:shadow-lg transition-all hover:border-blue-500 dark:hover:border-blue-500 relative">
+    <div className="ds-card ds-card-link group relative">
       {/* Actions: revealed on hover, keyboard focus, and always on touch-sized screens */}
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 max-lg:opacity-100 transition-opacity">
+      <div className="absolute right-3 top-3 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-lg:opacity-100">
         <button
+          type="button"
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
             onDelete(topic.id);
           }}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-red-500 hover:bg-red-600 text-white shadow-lg"
+          className="inline-flex size-9 items-center justify-center rounded-full bg-danger text-white shadow-card transition-opacity hover:opacity-90"
           title="Delete topic"
         >
           <Icon name="delete" className="text-sm" />
@@ -46,58 +47,59 @@ export function TopicCard({ topic, onDelete, onRename, onMove }: TopicCardProps)
         <ItemActionsMenu
           onRename={() => onRename(topic)}
           onMove={() => onMove(topic)}
-          buttonClassName="bg-white dark:bg-gray-900 shadow-sm"
+          buttonClassName="bg-card shadow-card"
         />
       </div>
 
       <Link href={`/note/topic/${topic.id}`} className="block">
         {thumbnail && (
-          <div className="relative h-40 bg-gray-100 dark:bg-gray-800 rounded-t-xl overflow-hidden">
-            <img src={thumbnail} alt="Thumbnail" className="w-full h-full object-cover" />
-            <div className="absolute inset-0 bg-black/20 group-hover:bg-black/10 transition-colors" />
+          <div className="relative h-40 overflow-hidden rounded-t-2xl bg-control">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={thumbnail} alt="Thumbnail" className="size-full object-cover" />
+            <div className="absolute inset-0 bg-black/20 transition-colors group-hover:bg-black/10" />
           </div>
         )}
 
         <div className="p-5">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="bg-purple-100 dark:bg-purple-900/30 text-purple-600 rounded-md p-1.5">
+          <div className="mb-3 flex items-center gap-2.5">
+            <div className="rounded-lg bg-rust-wash p-1.5 text-rust">
               <Icon name={getSourceIcon(topic.sourceType)} />
             </div>
-            <span className="text-xs text-gray-500 dark:text-gray-400 uppercase">
+            <span className="text-footnote font-semibold uppercase text-supporting">
               {topic.sourceType}
             </span>
           </div>
 
-          <h3 className="text-base font-semibold text-gray-900 dark:text-white line-clamp-2 mb-3">
+          <h3 className="mb-3 line-clamp-2 text-headline text-label transition-colors group-hover:text-rust">
             {topic.title}
           </h3>
 
           {/* Material Indicators */}
           <div className="flex flex-wrap gap-2">
             {topic.note && (
-              <span className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
-                <Icon name="description" className="text-xs" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-control px-2.5 py-0.5 text-footnote font-medium text-label">
+                <Icon name="description" className="text-footnote text-supporting" />
                 Notes
               </span>
             )}
             {topic.flashcards && (
-              <span className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300">
-                <Icon name="style" className="text-xs" />
+              <span className="tabular inline-flex items-center gap-1 rounded-full bg-control px-2.5 py-0.5 text-footnote font-medium text-label">
+                <Icon name="style" className="text-footnote text-rust" />
                 {topic.flashcards.length}
               </span>
             )}
             {topic.quiz && (
-              <span className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300">
-                <Icon name="quiz" className="text-xs" />
+              <span className="tabular inline-flex items-center gap-1 rounded-full bg-control px-2.5 py-0.5 text-footnote font-medium text-label">
+                <Icon name="quiz" className="text-footnote text-rust" />
                 {topic.quiz.length}
               </span>
             )}
           </div>
         </div>
 
-        <div className="border-t border-gray-200 dark:border-gray-800 px-5 py-3 flex justify-between items-center">
-          <span className="text-xs text-gray-600 dark:text-gray-400">{formatDate(topic.createdAt)}</span>
-          <span className="text-sm font-medium text-blue-600 dark:text-blue-400 flex items-center gap-1">
+        <div className="flex items-center justify-between border-t border-divider px-5 py-3">
+          <span className="text-footnote text-supporting">{formatDate(topic.createdAt)}</span>
+          <span className="flex items-center gap-1 text-subheadline font-semibold text-rust">
             View <Icon name="arrow_forward" className="text-sm" />
           </span>
         </div>

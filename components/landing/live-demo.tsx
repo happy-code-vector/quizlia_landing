@@ -299,6 +299,8 @@ function FlashcardsPane({ sample }: { sample: Sample }) {
   );
 }
 
+const QUIZ_LETTERS = ["A", "B", "C", "D"];
+
 function QuizPane({ sample }: { sample: Sample }) {
   const [picked, setPicked] = useState<number | null>(null);
   const { q, options, answer } = sample.quiz;
@@ -306,42 +308,54 @@ function QuizPane({ sample }: { sample: Sample }) {
   return (
     <div>
       <h3 className="text-headline text-label">{q}</h3>
-      <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+      <ul className="mt-2.5 space-y-1.5">
         {options.map((opt, j) => {
           const right = locked && j === answer;
           const wrong = locked && j === picked && j !== answer;
           return (
-            <button
-              key={opt}
-              type="button"
-              disabled={locked}
-              aria-pressed={picked === j}
-              onClick={() => setPicked(j)}
-              className={`flex min-h-11 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-subheadline font-semibold text-label transition-[border-color,transform] duration-[140ms] ease-[cubic-bezier(0.23,1,0.32,1)] enabled:active:scale-[0.98] disabled:cursor-default ${
-                right
-                  ? "border-2 border-success bg-card"
-                  : wrong
-                    ? "border-2 border-danger bg-card"
-                    : "border border-divider bg-card enabled:hover:border-input"
-              }`}
-            >
-              <span>{opt}</span>
-              {right && (
-                <span className="inline-flex items-center gap-1 text-footnote text-label">
-                  <Check aria-hidden="true" strokeWidth={2} className="size-4 text-success" />
-                  Correct
+            <li key={opt}>
+              <button
+                type="button"
+                disabled={locked}
+                aria-pressed={picked === j}
+                onClick={() => setPicked(j)}
+                className={`group flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left text-subheadline text-label transition-[background-color,transform,opacity] duration-[140ms] ease-[cubic-bezier(0.23,1,0.32,1)] disabled:cursor-default ${
+                  right
+                    ? "bg-control/75 font-semibold ring-1 ring-success"
+                    : wrong
+                      ? "bg-control/60 ring-1 ring-danger"
+                      : locked
+                        ? "opacity-50"
+                        : "hover:bg-control/70 active:scale-[0.99]"
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  {right ? (
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-success text-white">
+                      <Check aria-hidden="true" strokeWidth={2.25} className="size-3.5" />
+                    </span>
+                  ) : wrong ? (
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full border border-danger bg-card text-danger">
+                      <X aria-hidden="true" strokeWidth={2.25} className="size-3.5" />
+                    </span>
+                  ) : (
+                    <span
+                      className={`tabular grid size-6 shrink-0 place-items-center rounded-full border border-divider text-footnote font-semibold transition-colors ${
+                        locked ? "text-supporting" : "bg-card text-supporting group-hover:border-rust group-hover:text-rust"
+                      }`}
+                    >
+                      {QUIZ_LETTERS[j] ?? j + 1}
+                    </span>
+                  )}
+                  <span className="font-medium">{opt}</span>
                 </span>
-              )}
-              {wrong && (
-                <span className="inline-flex items-center gap-1 text-footnote text-label">
-                  <X aria-hidden="true" strokeWidth={2} className="size-4 text-danger" />
-                  Your pick
-                </span>
-              )}
-            </button>
+                {right && <span className="shrink-0 text-footnote font-semibold text-label">Correct</span>}
+                {wrong && <span className="shrink-0 text-footnote font-semibold text-supporting">Your pick</span>}
+              </button>
+            </li>
           );
         })}
-      </div>
+      </ul>
       {locked && (
         <div className="mt-3 flex items-center gap-3">
           {picked === answer && (

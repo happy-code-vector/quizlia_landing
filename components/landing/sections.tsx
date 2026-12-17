@@ -139,7 +139,7 @@ export function FreeStudyGuides() {
           ))}
         </ul>
 
-        <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {featuredVideos.map((p) => (
             <li key={p.slug} className="h-full">
               <VideoCard page={p} />
@@ -147,25 +147,24 @@ export function FreeStudyGuides() {
           ))}
         </ul>
 
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-7 grid divide-y divide-divider border-y border-divider sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           {featuredNotes.map((p) => (
-            <li key={p.slug}>
+            <li key={p.slug} className="flex">
               <Link
                 href={`/study/${p.slug}`}
                 prefetch={false}
-                className="group relative flex min-h-16 items-center justify-between gap-3 overflow-hidden rounded-xl border border-divider bg-paper px-5 py-3.5 pl-6 text-on-paper shadow-card transition-[border-color,box-shadow,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] hover:shadow-card-raised active:scale-[0.99]"
+                className="group flex w-full items-center justify-between gap-3 py-3.5 transition-colors duration-150 sm:px-5 sm:first:pl-0 sm:last:pr-0 hover:text-rust-on-tint"
               >
-                <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-primary" />
                 <span className="min-w-0">
-                  <span className="block text-footnote font-semibold text-rust-on-paper">{p.subject}</span>
-                  <span className="block truncate text-headline text-on-paper transition-colors group-hover:text-rust-on-paper">
+                  <span className="block text-footnote font-semibold text-rust-on-tint">{p.subject}</span>
+                  <span className="block truncate text-headline text-label transition-colors group-hover:text-rust-on-tint">
                     {p.title}
                   </span>
-                  <span className="block text-footnote text-on-paper-supporting">
+                  <span className="block text-footnote text-supporting">
                     Notes · {p.flashcards.length} flashcards · {p.quiz.length} Q quiz
                   </span>
                 </span>
-                <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-on-paper-supporting transition-transform duration-150 group-hover:translate-x-0.5" />
+                <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-supporting transition-transform duration-150 group-hover:translate-x-0.5" />
               </Link>
             </li>
           ))}

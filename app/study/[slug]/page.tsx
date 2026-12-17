@@ -84,7 +84,7 @@ export default async function StudyPageRoute({ params }: Props) {
 
         {page.video && (
           <figure className="mt-8">
-            <div className="ds-card aspect-video w-full overflow-hidden">
+            <div className="aspect-video w-full overflow-hidden rounded-2xl border border-divider bg-label shadow-card">
               <VideoEmbed id={page.video.id} title={page.video.title} channel={page.video.channel} />
             </div>
             <figcaption className="mt-3 text-subheadline text-supporting">
@@ -98,24 +98,36 @@ export default async function StudyPageRoute({ params }: Props) {
           </figure>
         )}
 
-        <h2 className="mt-10 text-title3 font-semibold text-label">{page.flashcards.length} flashcards</h2>
-        <div className="mt-3">
-          <StudyFlashcards cards={page.flashcards} />
-        </div>
+        <section aria-labelledby="cards-h" className="section-rule mt-10 pt-8">
+          <h2 id="cards-h" className="text-title3 font-semibold text-label">{page.flashcards.length} flashcards</h2>
+          <div className="mt-4">
+            <StudyFlashcards cards={page.flashcards} />
+          </div>
+        </section>
 
-        <h2 className="mt-10 text-title3 font-semibold text-label">3 quiz questions</h2>
-        <div className="mt-3">
-          <Quiz items={page.quiz} storeUrl={studyStoreUrl(page.slug, "r")} />
-        </div>
+        <section aria-labelledby="quiz-h" className="section-rule mt-12 pt-8">
+          <h2 id="quiz-h" className="text-title3 font-semibold text-label">3 quiz questions</h2>
+          <p className="mt-1 text-subheadline text-supporting">Pick an option to check what stuck.</p>
+          <div className="mt-4">
+            <Quiz items={page.quiz} storeUrl={studyStoreUrl(page.slug, "r")} />
+          </div>
+        </section>
 
-        <section aria-labelledby="keep-h" className="mt-12">
-          <h2 id="keep-h" className="text-title2 font-semibold text-label">Keep studying</h2>
-          <p className="mt-1 text-callout text-supporting">More free sets to try next.</p>
-          <ul className="ds-card mt-4 divide-y divide-divider overflow-hidden">
+        <section aria-labelledby="keep-h" className="section-rule mt-12 pt-8">
+          <div className="flex flex-wrap items-baseline justify-between gap-4">
+            <div>
+              <h2 id="keep-h" className="text-title2 font-semibold text-label">Keep studying</h2>
+              <p className="mt-1 text-callout text-supporting">More free guides to try next.</p>
+            </div>
+            <Link href="/study" prefetch={false} className="inline-flex min-h-11 items-center text-subheadline font-semibold text-rust-on-tint underline-offset-4 hover:underline">
+              See all guides →
+            </Link>
+          </div>
+          <ul className="mt-4 divide-y divide-divider border-y border-divider">
             {related.map((p) => (
               <li key={p.slug}>
-                <Link href={`/study/${p.slug}`} prefetch={false} className="flex min-h-14 items-center justify-between gap-3 px-5 py-4 transition-colors duration-150 hover:bg-hover-fill">
-                  <span className="flex min-w-0 items-center gap-3">
+                <Link href={`/study/${p.slug}`} prefetch={false} className="group flex min-h-14 items-center justify-between gap-4 py-4 transition-colors duration-150 hover:text-rust-on-tint">
+                  <span className="flex min-w-0 items-center gap-3.5">
                     {p.video && (
                       <Image
                         src={`https://i.ytimg.com/vi/${p.video.id}/mqdefault.jpg`}
@@ -123,43 +135,44 @@ export default async function StudyPageRoute({ params }: Props) {
                         width={96}
                         height={54}
                         unoptimized
-                        className="aspect-video w-24 shrink-0 rounded-lg object-cover"
+                        className="aspect-video w-24 shrink-0 rounded-lg border border-divider object-cover"
                       />
                     )}
                     <span className="min-w-0">
-                      <span className="block text-subheadline font-semibold text-rust">{p.subject}{p.video ? " · Video" : ""}</span>
-                      <span className="block text-headline text-label">{p.title}</span>
+                      <span className="block text-footnote font-semibold text-rust-on-tint">{p.subject}{p.video ? " · Video" : ""}</span>
+                      <span className="block text-headline text-label transition-colors group-hover:text-rust-on-tint">{p.title}</span>
                     </span>
                   </span>
-                  <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-supporting" />
+                  <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-supporting transition-transform duration-150 group-hover:translate-x-0.5" />
                 </Link>
               </li>
             ))}
           </ul>
-          <p className="mt-4">
-            <Link href="/study" prefetch={false} className="inline-flex min-h-11 items-center text-subheadline font-semibold text-rust-on-tint underline-offset-4 hover:underline">
-              See all free study sets
-            </Link>
-          </p>
         </section>
 
-        <section aria-labelledby="make-h" className="mt-12 rounded-2xl bg-primary px-6 py-8 text-primary-foreground md:px-10 md:py-10">
-          <h2 id="make-h" className="text-title2 font-semibold">Study anything, not just this.</h2>
-          <p className="mt-2 max-w-[30rem] text-callout">Paste a YouTube link, PDF or photo. QuizliAI makes the notes, flashcards and quiz for you.</p>
+        <section aria-labelledby="make-h" className="section-rule mt-12 pt-8">
+          <p className="text-subheadline font-semibold text-rust-on-tint">Your own lessons</p>
+          <h2 id="make-h" className="mt-1 text-title2 font-semibold text-label">Study anything, not just this</h2>
+          <p className="mt-2 max-w-[32rem] text-callout text-supporting">Paste a YouTube link, upload a PDF or snap a textbook page. QuizliAI builds your notes, flashcards and quiz.</p>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <a
+              href={studyStoreUrl(page.slug)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-primary h-12 px-7"
+            >
+              Download for iPhone
+              <span className="sr-only"> (opens the App Store)</span>
+            </a>
+            <Link href="/note" prefetch={false} className="btn-secondary h-12 px-7">
+              Continue on web
+            </Link>
+          </div>
           <p className="mt-3">
-            <Link href="/tools/youtube-to-notes" prefetch={false} className="inline-flex min-h-11 items-center text-subheadline font-semibold underline underline-offset-4">
-              Turn any YouTube video into a study set
+            <Link href="/tools/youtube-to-notes" prefetch={false} className="inline-flex min-h-9 items-center text-footnote font-semibold text-supporting underline underline-offset-4 hover:text-label">
+              How YouTube-to-notes works
             </Link>
           </p>
-          <a
-            href={studyStoreUrl(page.slug)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-5 inline-flex h-12 items-center justify-center rounded-full bg-paper px-7 text-headline text-on-paper transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:opacity-90 active:scale-[0.98]"
-          >
-            Download QuizliAI
-            <span className="sr-only"> (opens the App Store)</span>
-          </a>
         </section>
         {page.status === "draft" && <p className="mt-6 text-footnote text-supporting">Draft preview. Not public.</p>}
       </main>

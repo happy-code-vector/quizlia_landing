@@ -45,17 +45,17 @@ export default function StudyHub() {
               key={subject}
               id={subjectAnchor(subject)}
               aria-labelledby={`h-${subjectAnchor(subject)}`}
-              className="mt-9 scroll-mt-6"
+              className="section-rule mt-10 pt-8 scroll-mt-6"
             >
               <div className="flex items-center gap-3">
                 <span aria-hidden="true" className="h-6 w-1 rounded-full bg-primary" />
                 <h2 id={`h-${subjectAnchor(subject)}`} className="text-title2 font-semibold text-label">{subject}</h2>
                 <span className="tabular rounded-full bg-control px-2.5 py-0.5 text-footnote font-semibold text-supporting">
-                  {items.length} sets
+                  {items.length} guides
                 </span>
               </div>
               {withVideo.length > 0 && (
-                <ul className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                <ul className="mt-5 grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
                   {withVideo.map((p, i) => (
                     <li key={p.slug} className="h-full">
                       <VideoCard page={p} eager={si === 0 && i < 3} />
@@ -64,16 +64,19 @@ export default function StudyHub() {
                 </ul>
               )}
               {plain.length > 0 && (
-                <ul className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <ul className="mt-5 grid gap-x-10 border-t border-divider md:grid-cols-2">
                   {plain.map((p) => (
-                    <li key={p.slug}>
+                    <li key={p.slug} className="border-b border-divider">
                       <Link
                         href={`/study/${p.slug}`}
                         prefetch={false}
-                        className="ds-card ds-card-link flex min-h-14 items-center justify-between gap-3 px-5 py-4"
+                        className="group flex min-h-14 items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:text-rust-on-tint"
                       >
-                        <span className="text-headline text-label">{p.title}</span>
-                        <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-supporting" />
+                        <span className="min-w-0">
+                          <span className="block text-headline text-label transition-colors group-hover:text-rust-on-tint">{p.title}</span>
+                          <span className="mt-0.5 block text-footnote text-supporting">Notes · 3 cards · Quiz</span>
+                        </span>
+                        <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-supporting transition-transform duration-150 group-hover:translate-x-0.5" />
                       </Link>
                     </li>
                   ))}
@@ -83,18 +86,28 @@ export default function StudyHub() {
           )
         })}
 
-        <section aria-labelledby="hub-cta" className="ds-card mt-12 flex flex-col items-center gap-4 p-8 text-center">
-          <h2 id="hub-cta" className="text-title3 font-semibold text-label">Want the full experience?</h2>
-          <p className="text-callout text-supporting">Make notes, flashcards and quizzes from any YouTube link, PDF or photo.</p>
-          <a
-            href={studyStoreUrl("hub")}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-12 items-center justify-center rounded-full bg-primary px-7 text-headline text-primary-foreground transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:bg-primary-hover active:scale-[0.98] active:bg-primary-active"
-          >
-            Download QuizliAI
-            <span className="sr-only"> (opens the App Store)</span>
-          </a>
+        <section aria-labelledby="hub-cta" className="section-rule mt-12 pt-8">
+          <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
+            <div>
+              <p className="text-subheadline font-semibold text-rust-on-tint">Your own lessons</p>
+              <h2 id="hub-cta" className="mt-1 text-title2 font-semibold text-label">Want to study your own material?</h2>
+              <p className="mt-1.5 text-callout text-supporting">Make notes, flashcards and quizzes from any YouTube link, PDF or photo.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href={studyStoreUrl("hub")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-primary h-12 px-7"
+              >
+                Download for iPhone
+                <span className="sr-only"> (opens the App Store)</span>
+              </a>
+              <Link href="/note" prefetch={false} className="btn-secondary h-12 px-7">
+                Continue on web
+              </Link>
+            </div>
+          </div>
         </section>
       </main>
       <DownloadRail slug="hub" />

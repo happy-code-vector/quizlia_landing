@@ -63,9 +63,9 @@ export function ItemActionsMenu({ onRename, onMove, showMove = true, onDelete, b
                 onMove();
                 setIsOpen(false);
               }}
-              className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-3"
+              className="flex w-full items-center gap-3 px-4 py-2 text-left text-subheadline text-label hover:bg-hover-fill"
             >
-              <Icon name="drive_file_move" className="text-lg text-purple-600" />
+              <Icon name="drive_file_move" className="text-lg text-rust" />
               Move to Folder
             </button>
           )}
