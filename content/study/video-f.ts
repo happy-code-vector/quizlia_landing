@@ -14,6 +14,20 @@ export const videoFPages: StudyPage[] = [
       { q: "How do birds reproduce?", a: "Birds lay eggs with hard shells." },
       { q: "In which class do scientists place birds?", a: "Class Aves." },
     ],
+    followUps: [
+      {
+        q: "Is a penguin a bird even though it cannot fly?",
+        a: "Yes. A penguin has feathers, a beak and hard-shelled eggs, so it is a bird. Flying does not define a bird. Penguins use their wings as flippers to swim. Other birds that cannot fly include ostriches, emus and kiwis.",
+      },
+      {
+        q: "Why is a bat not a bird?",
+        a: "A bat is a mammal. It has fur, gives birth to live young and feeds its young milk. A bat has no feathers and no beak. Its wing is skin stretched over long finger bones, not a wing made of feathers.",
+      },
+      {
+        q: "How are birds classified?",
+        a: "Birds belong to the domain Eukarya, the kingdom Animalia, the phylum Chordata, the subphylum Vertebrata and the class Aves. Vertebrates have a backbone. Scientists then split birds into orders, families, genera and species.",
+      },
+    ],
     quiz: [
       { q: "Among living animals, which body covering do only birds have?", options: ["Fur", "Gills", "Feathers", "Fins"], answer: 2, why: "Among living animals, feathers set birds apart from all other animals." },
       { q: "How do birds reproduce?", options: ["They give birth to live young", "They lay hard-shelled eggs", "They split in two", "They grow from seeds"], answer: 1, why: "Birds lay eggs with hard shells." },
@@ -32,6 +46,20 @@ export const videoFPages: StudyPage[] = [
       { q: "What was the main goal of the Apollo program?", a: "To land people on the Moon. President Kennedy set this goal in May 1961." },
       { q: "When did Apollo 11 land on the Moon?", a: "On July 20, 1969." },
       { q: "How many Apollo missions landed crews on the Moon?", a: "Six: Apollo 11, 12, 14, 15, 16 and 17. Apollo 17 was the last, in December 1972." },
+    ],
+    followUps: [
+      {
+        q: "Has anyone landed on the Moon since Apollo?",
+        a: "No crewed mission has landed on the Moon since Apollo 17 in December 1972. Twelve people in all have walked on the Moon, and every one of them did it during Apollo. Since then, robotic spacecraft from several countries have landed there.",
+      },
+      {
+        q: "What happened on Apollo 1 and Apollo 13?",
+        a: "Apollo 1 ended in a deadly cabin fire during a ground test in January 1967, and Apollo 13 had an oxygen tank explosion in April 1970. The fire killed Gus Grissom, Ed White and Roger Chaffee. The Apollo 13 crew could not land on the Moon, but all three of those astronauts returned safely to Earth.",
+      },
+      {
+        q: "Why did the United States go to the Moon?",
+        a: "The main reason was the Cold War space race with the Soviet Union. The Soviets launched the first satellite, Sputnik, in 1957. They also sent the first person into space, Yuri Gagarin, in 1961. President Kennedy wanted the United States to show that it led in science and technology.",
+      },
     ],
     quiz: [
       { q: "On what date did Apollo 11 land on the Moon?", options: ["May 25, 1961", "July 20, 1969", "December 1972", "January 1, 1970"], answer: 1, why: "Apollo 11 landed on July 20, 1969. May 1961 is when Kennedy set the goal." },
@@ -52,6 +80,20 @@ export const videoFPages: StudyPage[] = [
       { q: "What does the derivative of a function tell you?", a: "It gives the slope of the tangent line. It is also the instantaneous rate of change." },
       { q: "How does a constant factor work in a derivative?", a: "It stays in front. The derivative of k f(x) is k times f'(x). For example, d/dx of 3x^2 is 3(2x) = 6x." },
     ],
+    followUps: [
+      {
+        q: "Does the power rule work for negative and fraction exponents?",
+        a: "Yes. The power rule works for any real exponent n. For a negative exponent, the derivative of x^(-2) is -2x^(-3). For a root, rewrite it as a power first. The derivative of sqrt(x), which is x^(1/2), is (1/2) x^(-1/2). Then simplify if you want.",
+      },
+      {
+        q: "How do you take the derivative of a polynomial with several terms?",
+        a: "Take the derivative of each term separately, then add or subtract the results. The derivative of a constant is 0. For example, the derivative of 4x^3 - 5x^2 + 6x - 9 is 12x^2 - 10x + 6. The constant -9 disappears, and the derivative of 6x is 6.",
+      },
+      {
+        q: "Why does the power rule work?",
+        a: "It comes from the limit definition of the derivative. For x^n with a whole-number n, expanding (x + h)^n gives x^n + n x^(n-1) h plus terms with h^2 or higher powers. Subtract x^n and divide by h. When h goes to 0, only n x^(n-1) is left.",
+      },
+    ],
     quiz: [
       { q: "What is the derivative of x^7?", options: ["x^6", "7x^6", "7x^7", "6x^7"], answer: 1, why: "Bring down the exponent 7, then subtract 1: 7x^6." },
       { q: "What is the derivative of 4x^3?", options: ["12x^2", "4x^2", "12x^3", "7x^2"], answer: 0, why: "The constant 4 stays. The derivative of x^3 is 3x^2. So 4 times 3x^2 is 12x^2." },
@@ -71,6 +113,20 @@ export const videoFPages: StudyPage[] = [
       { q: "What is the difference of squares formula?", a: "a^2 - b^2 = (a - b)(a + b). For example, x^2 - 16 = (x - 4)(x + 4)." },
       { q: "Why can you cancel a common factor in a limit?", a: "The original function and the simplified function agree for every x except at the limit point. So their limits are equal." },
     ],
+    followUps: [
+      {
+        q: "What can you do if factoring does not work on a limit?",
+        a: "Try another algebra step. If the expression has a square root, multiply the top and bottom by the conjugate. If it has fractions inside, combine them over a common denominator. After you simplify, substitute again. If the bottom still goes to 0 and the top does not, the limit is not a finite number.",
+      },
+      {
+        q: "Does 0/0 mean that a limit does not exist?",
+        a: "No. The form 0/0 is called indeterminate. It means that direct substitution tells you nothing yet. The limit may be a number. For example, (x^2 - 1)/(x - 1) gives 0/0 at x = 1. After you factor and cancel, you get x + 1, so the limit is 2.",
+      },
+      {
+        q: "How do you factor the top when it is not a difference of squares?",
+        a: "Look for a common factor first. For a trinomial such as x^2 + x - 6, find two numbers that multiply to -6 and add to 1. They are 3 and -2, so it factors as (x + 3)(x - 2). If the bottom is x - 2, cancel that factor, then substitute x = 2 to get 5.",
+      },
+    ],
     quiz: [
       { q: "What is the limit of (x^2 - 4)/(x - 2) as x goes to 2?", options: ["0", "2", "4", "It does not exist"], answer: 2, why: "Factor: (x - 2)(x + 2)/(x - 2) = x + 2. At x = 2, that is 4." },
       { q: "What is the limit of (x^2 - 25)/(x - 5) as x goes to 5?", options: ["10", "5", "25", "0"], answer: 0, why: "Factor: (x - 5)(x + 5)/(x - 5) = x + 5. At x = 5, that is 10." },
@@ -89,6 +145,20 @@ export const videoFPages: StudyPage[] = [
       { q: "What are the steps to solve a related rates problem?", a: "Name the variables and state what is given and wanted. Write an equation that links them. Differentiate both sides with respect to time. Substitute the known values and solve." },
       { q: "When do you substitute the known numbers?", a: "After you differentiate with respect to time." },
       { q: "A cylinder has a constant radius r. How are dV/dt and dh/dt related?", a: "Since V = pi r^2 h and r is constant, dV/dt = pi r^2 dh/dt." },
+    ],
+    followUps: [
+      {
+        q: "Which formulas come up most often in related rates problems?",
+        a: "Common ones are the area of a circle A = pi r^2, the volume of a sphere V = (4/3) pi r^3, the volume of a cone V = (1/3) pi r^2 h, and the Pythagorean theorem x^2 + y^2 = z^2 for ladders and distances. Choose the formula that links the variables in your problem.",
+      },
+      {
+        q: "How do you solve a ladder sliding down a wall problem?",
+        a: "Use x^2 + y^2 = L^2, where L is the fixed ladder length. Differentiate to get 2x dx/dt + 2y dy/dt = 0. Example: a 10 ft ladder has its base 6 ft from the wall, so y = 8 ft. If the base slides out at 2 ft/s, then 2(6)(2) + 2(8) dy/dt = 0, so dy/dt = -1.5 ft/s. The top moves down.",
+      },
+      {
+        q: "Why does the chain rule show up in related rates?",
+        a: "Every quantity depends on time, so a variable such as r is really r(t). When you differentiate r^2 with respect to t, the chain rule gives 2r dr/dt. The factor dr/dt is the rate of change of r. Without it, you would be differentiating with respect to r, not t.",
+      },
     ],
     quiz: [
       { q: "A cylinder has radius 2 m. Its volume grows at 8 pi m^3 per minute. How fast does the height rise?", options: ["4 m/min", "1 m/min", "2 m/min", "16 m/min"], answer: 2, why: "dV/dt = pi r^2 dh/dt gives 8 pi = pi(4) dh/dt. So dh/dt = 2 m/min." },
