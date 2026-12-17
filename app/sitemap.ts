@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { studyPages } from "@/content/study/pages";
+import { studyDates } from "@/content/study/dates";
 import { getAllNotesForSitemapServer } from "@/lib/firebase-server";
 
 const SITE_URL = "https://www.quizliai.com";
@@ -50,7 +51,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const studyEntries: MetadataRoute.Sitemap = studyPages
     .filter((p) => p.status === "live")
-    .map((p) => ({ url: `${SITE_URL}/study/${p.slug}`, changeFrequency: "monthly", priority: 0.7 }));
+    .map((p) => ({
+      url: `${SITE_URL}/study/${p.slug}`,
+      lastModified: studyDates[p.slug]?.modified,
+      changeFrequency: "monthly",
+      priority: 0.7,
+    }));
   studyEntries.unshift({ url: `${SITE_URL}/study`, changeFrequency: "weekly", priority: 0.8 });
 
   return [...staticEntries, ...noteEntries, ...studyEntries];
