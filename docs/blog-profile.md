@@ -15,7 +15,7 @@ Created 2026-12-17. Items marked **OPEN** need an answer from AR.
 
 - Readers: high school and early college students who study for a test. Buyers: the students and their parents (Family plan).
 - Their words (from the page titles, to confirm with step 3 research): "X vs Y", "causes of X", "how does X work", "what is X", "flashcards", "quiz", "study guide".
-- **OPEN:** collect verbatim phrases from Reddit (r/APStudents, r/HomeworkHelp, r/GetStudying, r/Mcat for later) and Google Autocomplete.
+- Verbatim follow-up questions from Reddit and Google Autocomplete, per topic: `docs/growth/aeo-seo-research.md`. Common forms: "in simple terms", "how to tell", "how to remember", "X vs Y vs Z", "examples", and for history "DBQ", "APUSH", "timeline".
 
 ## 3. Voice rules
 
@@ -56,7 +56,9 @@ Do not copy all 59 rows here by hand: the code is the source of truth, and a cop
 
 ## 7. Tracked questions (for the weekly AI citation check)
 
-**DRAFT.** Wording is proposed from the live pages. Step 3 research (Reddit and Autocomplete) must confirm or replace each one before the first weekly run. After the first run, never change the wording, so weeks stay comparable.
+**Confirmed 2026-12-17.** Each topic has Google Autocomplete demand, and Google shows an AI Overview for each question (`docs/growth/aeo-seo-research.md`). From now on, never change the wording, so runs stay comparable.
+
+Baseline (2026-12-17, one run per engine): QuizliAI cited in 0 of 30 Google AI Overviews and 0 of 30 Perplexity answers. ChatGPT and Google AI Mode not measured.
 
 1. What is the difference between mitosis and meiosis?
 2. What were the main causes of World War 1?
@@ -108,4 +110,5 @@ Every study page ends with "Download for iPhone" (App Store, campaign-tagged by 
 
 ## 11. Review log
 
+- 2026-12-17: Step 3 research done. Tracked questions confirmed. Baseline: 0 of 30 cited (AI Overview and Perplexity).
 - 2026-12-17: Profile created. Added Article schema, byline and visible dates to study pages, and lastmod to the sitemap.
