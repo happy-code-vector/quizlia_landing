@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { meterGeneration, meterChat } from "@/lib/quota";
+import { canGenerate, meterGeneration, meterChat } from "@/lib/quota";
 import { exchangeRefreshToken } from "@/lib/token-verify";
 import {
   verifyAppCheck,
@@ -9,7 +9,7 @@ import {
   devicePlan,
   type DeviceCaller,
 } from "@/lib/caller";
-import { meterDeviceGeneration, meterDeviceChat, refundDeviceGeneration, refundDeviceChat } from "@/lib/devices";
+import { canDeviceGenerate, meterDeviceGeneration, meterDeviceChat, refundDeviceGeneration, refundDeviceChat } from "@/lib/devices";
 import { generateCore, streamStudyPack, bandForSource } from "@/lib/generate-core";
 import { chatCore, tutorCore, CHILD_CHAT_SYSTEM_INSTRUCTION } from "@/lib/chat-core";
 import { FREE_TEXT_FORMAT_CONTRACT, JSON_FORMAT_CONTRACT } from "@/lib/format-contract";
@@ -84,6 +84,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       return NextResponse.json({ error: { code: 401, message: "Not authenticated" } }, { status: 401 });
     }
   }
+  const accountToken = caller
+    ? (request.headers.get("authorization") || "").startsWith("Bearer ")
+      ? (request.headers.get("authorization") || "").slice(7)
+      : (await exchangeRefreshToken(request.headers.get("x-firebase-refresh") || "")) || ""
+    : "";
 
   // Parse and validate BEFORE any metering, for both caller paths: a
   // rejected request (malformed body, over-long video) burns no credit —
@@ -96,13 +101,27 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     return NextResponse.json({ error: { code: 500, message: "Proxy failure" } }, { status: 500 });
   }
 
+  let preGenerationChecked = false;
+  const ensurePreGenerationQuota = async (): Promise<Response | null> => {
+    if (purpose !== "generation" || preGenerationChecked) return null;
+    preGenerationChecked = true;
+    const pre = device
+      ? await canDeviceGenerate(device.deviceId, devicePlan(device.entitlement))
+      : await canGenerate(accountToken, caller!.uid);
+    if (pre.ok) return null;
+    return NextResponse.json({ error: { code: pre.status, message: pre.message } }, { status: pre.status });
+  };
+
   // Cost guard (PRD item 3): reject over-long videos with a clear error
-  // instead of sending ~1M tokens upstream.
+  // instead of sending ~1M tokens upstream. Gate on pre-flight quota first
+  // so exhausted callers cannot trigger paid Supadata metadata lookups.
   for (const part of (Array.isArray(body?.contents) ? body.contents : []).flatMap((c: any) =>
     Array.isArray(c?.parts) ? c.parts : []
   )) {
     const uri: string = part?.file_data?.file_uri || part?.fileData?.fileUri || "";
     if (typeof uri === "string" && /youtu\.be|youtube\.com/i.test(uri)) {
+      const preErr = await ensurePreGenerationQuota();
+      if (preErr) return preErr;
       const videoId = youtubeVideoId(uri);
       if (videoId) {
         const duration = await getVideoDurationSeconds(videoId);
@@ -178,6 +197,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       }
     }
 
+    // Check pre-flight generation quota before spending Supadata/TranscriptAPI
+    // credits on an uncached video.
+    const preErr = await ensurePreGenerationQuota();
+    if (preErr) return preErr;
+
     // New-shape cost guard is the transcript itself (generateCore caps its
     // length) — no duration lookup here. The old-shape loop above keeps its
     // duration check: those bodies can carry real video URIs.
@@ -222,9 +246,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   }
 
   // A web link is read BEFORE metering (a page we cannot read must not use
-  // up a generation). body.content keeps the link: it keys the cache.
+  // up a generation), gated by read-only quota pre-flight so exhausted
+  // callers do not trigger server-side web fetches.
   let generationContent = body.content;
   if (plainLink && body.mimeType !== "video/youtube") {
+    const preErr = await ensurePreGenerationQuota();
+    if (preErr) return preErr;
     const source = await resolveLinkSource(body.content);
     if (source.kind !== "page") {
       return NextResponse.json(
@@ -261,12 +288,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       }
     };
   } else if (caller) {
-    // The quota write needs the caller's own (verified) token.
-    const token = (request.headers.get("authorization") || "").startsWith("Bearer ")
-      ? (request.headers.get("authorization") || "").slice(7)
-      : await exchangeRefreshToken(request.headers.get("x-firebase-refresh") || "");
-
-    const quotaError = await checkQuota(purpose, token || "", caller.uid);
+    const quotaError = await checkQuota(purpose, accountToken, caller.uid);
     if (quotaError) return quotaError;
   }
 
@@ -601,6 +623,9 @@ async function proxyToGemini(purpose: string, body: any): Promise<Response> {
     // precedence over prompt text older app versions still send.
     const contract = purpose === "chat" ? FREE_TEXT_FORMAT_CONTRACT : JSON_FORMAT_CONTRACT;
     const contents = Array.isArray(body.contents) ? [...body.contents] : [];
+    if (purpose !== "generation" && JSON.stringify(contents).length > 250_000) {
+      return NextResponse.json({ error: { code: 413, message: "Request payload too large" } }, { status: 413 });
+    }
     if (contents[0] && Array.isArray(contents[0].parts)) {
       contents[0] = { ...contents[0], parts: [...contents[0].parts, { text: contract }] };
     } else {
@@ -624,6 +649,19 @@ async function proxyToGemini(purpose: string, body: any): Promise<Response> {
     const isChildChat =
       purpose === "chat" && (body.profile_type === "child" || body.isChild === true);
 
+    const generationConfig = isVideoRequest
+      ? {
+          ...body.generationConfig,
+          mediaResolution: "MEDIA_RESOLUTION_LOW",
+          thinkingConfig: { thinkingBudget: 0 },
+        }
+      : purpose !== "generation"
+        ? {
+            ...body.generationConfig,
+            maxOutputTokens: Math.min(Number(body?.generationConfig?.maxOutputTokens) || 8192, 8192),
+          }
+        : body.generationConfig;
+
     const upstream = await fetch(`${GEMINI_URL}?key=${GEMINI_API_KEY}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -632,13 +670,7 @@ async function proxyToGemini(purpose: string, body: any): Promise<Response> {
           ? { systemInstruction: { parts: [{ text: CHILD_CHAT_SYSTEM_INSTRUCTION }] } }
           : {}),
         contents,
-        generationConfig: isVideoRequest
-          ? {
-              ...body.generationConfig,
-              mediaResolution: "MEDIA_RESOLUTION_LOW",
-              thinkingConfig: { thinkingBudget: 0 },
-            }
-          : body.generationConfig,
+        generationConfig,
       }),
     });
 

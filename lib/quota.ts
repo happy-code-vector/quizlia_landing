@@ -124,6 +124,54 @@ async function patchWithRetry(
 }
 
 /**
+ * Pure read-only check of whether a generation request is permitted under the
+ * caller's current quota state without consuming a unit. Used as a pre-flight
+ * guard before paid transcript, duration, or web-fetch calls.
+ */
+export function evaluateGenerationAllowance(
+  quota: { date?: string; used?: number; freeUsed?: boolean; recentSets?: string[] },
+  plan: PlanKind,
+  admin: boolean,
+  setId?: string
+): QuotaResult {
+  if (admin) return { ok: true };
+
+  const isToday = quota.date === today();
+  if (setId && isToday && (quota.recentSets ?? []).includes(setId)) {
+    return { ok: true };
+  }
+
+  if (plan === "free") {
+    if (quota.freeUsed) {
+      return { ok: false, status: 429, message: "Your free note has been used. Upgrade to keep generating." };
+    }
+    return { ok: true };
+  }
+
+  const limit = plan === "family" ? GENERATION_LIMITS.family : GENERATION_LIMITS.individual;
+  const used = isToday ? quota.used ?? 0 : 0;
+  if (used >= limit) {
+    return { ok: false, status: 429, message: `Daily limit reached (${limit} generations per day). Resets at midnight.` };
+  }
+  return { ok: true };
+}
+
+/**
+ * Read-only generation quota check for authenticated Firebase users.
+ * Does not increment or mutate quota counters.
+ */
+export async function canGenerate(
+  token: string,
+  uid: string,
+  setId?: string
+): Promise<QuotaResult> {
+  const { plan, admin } = await readUser(token, uid);
+  if (admin) return { ok: true };
+  const quota = (await getQuota(token, uid)) ?? {};
+  return evaluateGenerationAllowance(quota, plan, false, setId);
+}
+
+/**
  * Meters one generation. `setId` lets a client that fans one generation
  * into multiple requests (the web's note+flashcards/quiz trio) pay one
  * unit: the first sibling increments, the rest are recognized and free.

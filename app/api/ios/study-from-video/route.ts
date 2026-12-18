@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { meterGeneration } from "@/lib/quota";
+import { canGenerate, meterGeneration } from "@/lib/quota";
 import { exchangeRefreshToken } from "@/lib/token-verify";
 import {
   verifyAppCheck,
@@ -9,7 +9,7 @@ import {
   devicePlan,
   type DeviceCaller,
 } from "@/lib/caller";
-import { meterDeviceGeneration } from "@/lib/devices";
+import { canDeviceGenerate, meterDeviceGeneration } from "@/lib/devices";
 import { getTranscript, youtubeVideoId } from "@/lib/transcript";
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
@@ -165,6 +165,11 @@ export async function POST(request: NextRequest) {
     device = await resolveDeviceCaller(request);
     if (!device) return error(401, "unauthenticated", "Not authenticated");
   }
+  const accountToken = caller
+    ? (request.headers.get("authorization") || "").startsWith("Bearer ")
+      ? (request.headers.get("authorization") || "").slice(7)
+      : (await exchangeRefreshToken(request.headers.get("x-firebase-refresh") || "")) || ""
+    : "";
 
   let body: { url?: string; goal?: string; audience?: string };
   try {
@@ -175,6 +180,13 @@ export async function POST(request: NextRequest) {
 
   const videoId = youtubeVideoId(body.url || "");
   if (!videoId) return error(422, "bad_link", "That doesn't look like a YouTube link.");
+
+  // Pre-flight quota check BEFORE paid Supadata/TranscriptAPI calls so
+  // exhausted free/daily callers return 429 without burning transcript credits.
+  const preQuota = device
+    ? await canDeviceGenerate(device.deviceId, devicePlan(device.entitlement), `video-${videoId}`)
+    : await canGenerate(accountToken, caller!.uid, `video-${videoId}`);
+  if (!preQuota.ok) return error(preQuota.status, "quota", preQuota.message);
 
   const transcriptStartedAt = Date.now();
   const transcript = await getTranscript(videoId);
@@ -195,10 +207,7 @@ export async function POST(request: NextRequest) {
     const meter = await meterDeviceGeneration(device.deviceId, devicePlan(device.entitlement), `video-${videoId}`);
     if (!meter.ok) return error(meter.status, "quota", meter.message);
   } else if (caller) {
-    const token = (request.headers.get("authorization") || "").startsWith("Bearer ")
-      ? (request.headers.get("authorization") || "").slice(7)
-      : await exchangeRefreshToken(request.headers.get("x-firebase-refresh") || "");
-    const quota = await meterGeneration(token || "", caller.uid, `video-${videoId}`);
+    const quota = await meterGeneration(accountToken, caller.uid, `video-${videoId}`);
     if (!quota.ok) return error(quota.status, "quota", quota.message);
   }
 

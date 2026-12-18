@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { meterGeneration } from "@/lib/quota";
+import { canGenerate, meterGeneration } from "@/lib/quota";
 import { resolveCaller } from "@/lib/token-verify";
 import { generateCore } from "@/lib/generate-core";
 import { youtubeVideoId, getTranscript } from "@/lib/transcript";
@@ -10,6 +10,9 @@ import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/l
 import { checkBudget, recordSpend, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS } from "@/lib/budget";
 
 export const dynamic = 'force-dynamic';
+
+const MAX_CONTENT_CHARS = 250_000;
+const MAX_FILE_BASE64_CHARS = 8_500_000;
 
 // generateCore reports failures as a generic {status, message}; the web UI
 // keys off route-level error codes. Map the YouTube 422s back to the codes
@@ -24,38 +27,55 @@ function youtubeErrorCode(message: string): string {
 // one linked account = one budget everywhere. No service account: the
 // caller's token is verified against Google's public certs (token-verify)
 // and the counter is written under tamper-proof rules with that same token.
-async function checkQuota(request: NextRequest, setId?: string): Promise<{ error: Response | null; uid: string | null }> {
-  const caller = await resolveCaller(
-    request.headers.get("authorization") || "",
-    null
-  );
-  if (!caller) {
-    return { error: NextResponse.json({ error: "Sign in to generate content" }, { status: 401 }), uid: null };
-  }
-
+async function checkQuota(token: string, uid: string, setId?: string): Promise<Response | null> {
   try {
-    const token = (request.headers.get("authorization") || "").slice(7);
-    const result = await meterGeneration(token, caller.uid, setId);
-    if (result.ok) return { error: null, uid: caller.uid };
+    const result = await meterGeneration(token, uid, setId);
+    if (result.ok) return null;
 
-    return {
-      error: NextResponse.json(
-        { error: result.message, upgrade: true },
-        { status: result.status }
-      ),
-      uid: caller.uid,
-    };
+    return NextResponse.json(
+      { error: result.message, upgrade: true },
+      { status: result.status }
+    );
   } catch (error) {
     console.error("Quota check failed:", error);
-    return { error: NextResponse.json({ error: "Could not verify generation quota" }, { status: 500 }), uid: null };
+    return NextResponse.json({ error: "Could not verify generation quota" }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
   const requestStartedAt = Date.now();
   try {
+    // Authenticate upfront so unauthenticated callers cannot trigger cache lookups,
+    // paid Supadata/TranscriptAPI calls, web fetches, or model calls.
+    const authHeader = request.headers.get("authorization") || "";
+    const caller = await resolveCaller(authHeader, null);
+    if (!caller) {
+      return NextResponse.json({ error: "Sign in to generate content" }, { status: 401 });
+    }
+    const token = authHeader.slice(7);
+
     const body = await request.json();
     const { type, content, fileData, setId } = body;
+    if (typeof content === "string" && content.length > MAX_CONTENT_CHARS) {
+      return NextResponse.json({ error: "Content is too long to process" }, { status: 413 });
+    }
+    if (typeof fileData === "string" && fileData.length > MAX_FILE_BASE64_CHARS) {
+      return NextResponse.json({ error: "File is too large to process" }, { status: 413 });
+    }
+
+    let preQuotaChecked = false;
+    const ensurePreQuota = async (): Promise<Response | null> => {
+      if (preQuotaChecked) return null;
+      try {
+        const pre = await canGenerate(token, caller.uid, setId);
+        preQuotaChecked = true;
+        if (pre.ok) return null;
+        return NextResponse.json({ error: pre.message, upgrade: true }, { status: pre.status });
+      } catch (error) {
+        console.error("Quota pre-check failed:", error);
+        return NextResponse.json({ error: "Could not verify generation quota" }, { status: 500 });
+      }
+    };
     // A YouTube address sent through the web-link field takes the video
     // path, so it is built from the transcript like any other video.
     const plainLink =
@@ -98,9 +118,10 @@ export async function POST(request: NextRequest) {
             });
           }
         }
-        // Pre-metering rule: a caption-less video must not burn a credit.
-        // (No duration check — cost scales with the transcript, and
-        // generateCore caps its length.)
+        // Pre-metering rule: do not spend paid transcript credits when quota
+        // is already exhausted, and a caption-less video must not burn a credit.
+        const preErr = await ensurePreQuota();
+        if (preErr) return preErr;
         const preTranscript = await getTranscript(videoId);
         if (!preTranscript) {
           return NextResponse.json(
@@ -138,10 +159,8 @@ export async function POST(request: NextRequest) {
     // not use up a generation.
     let pageContent: string | null = null;
     if (plainLink && !youtubeUrl) {
-      // Signed-in callers only: the server does not fetch pages for strangers.
-      if (!(await resolveCaller(request.headers.get("authorization") || "", null))) {
-        return NextResponse.json({ error: "Sign in to generate content" }, { status: 401 });
-      }
+      const preErr = await ensurePreQuota();
+      if (preErr) return preErr;
       const source = await resolveLinkSource(content);
       if (source.kind !== "page") {
         return NextResponse.json(
@@ -154,12 +173,12 @@ export async function POST(request: NextRequest) {
 
     // Server-side quota gate. The web sends one study_pack request per
     // generation; setId still dedupes metering against client re-fires.
-    const quota = await checkQuota(request, setId);
-    if (quota.error) return quota.error;
+    const quotaError = await checkQuota(token, caller.uid, setId);
+    if (quotaError) return quotaError;
 
     // Margin floor (items 22-24), account path: enforce only when the
     // subscription mirror carries a purchase id (item 28); always record.
-    const budget = await resolveAccountBudget(quota.uid!);
+    const budget = await resolveAccountBudget(caller.uid);
     if (budget.plan) {
       const estInput = Math.ceil(((pageContent ?? content)?.length ?? 0) / 4) + (fileData ? 3000 : 0);
       const est = estimateCents("gemini-3.1-flash-lite", estInput, RESERVE_OUTPUT_TOKENS);

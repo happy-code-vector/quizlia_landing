@@ -3,7 +3,7 @@
 // docs and firestore.rules denies all client access. Semantics mirror
 // lib/quota.ts (same limits, same messages, same UTC date anchoring).
 import { getAdminDb } from "@/lib/admin-firestore";
-import { GENERATION_LIMITS, today, type PlanKind, type QuotaResult } from "@/lib/quota";
+import { evaluateGenerationAllowance, GENERATION_LIMITS, today, type PlanKind, type QuotaResult } from "@/lib/quota";
 
 export interface DeviceEntitlement {
   plan: "individual" | "family";
@@ -87,6 +87,19 @@ async function meterDevice(
   } catch {
     return { ok: false, status: 500, message: "Quota update conflict, try again." };
   }
+}
+
+/**
+ * Read-only generation quota check for signed-out device callers.
+ * Does not increment or mutate device quota counters.
+ */
+export async function canDeviceGenerate(
+  deviceId: string,
+  plan: PlanKind,
+  setId?: string
+): Promise<QuotaResult> {
+  const doc = await readDevice(deviceId);
+  return evaluateGenerationAllowance(doc, plan, false, setId);
 }
 
 /** Mirrors meterGeneration() from lib/quota.ts for device callers.
