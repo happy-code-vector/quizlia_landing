@@ -13,6 +13,11 @@ import { DownloadRail } from "@/components/study/DownloadRail"
 import { VideoSource } from "@/components/study/VideoSource"
 import { studyStoreUrl } from "@/lib/campaign"
 import { getStudyPage, studyPages } from "@/content/study/pages"
+import { studyDates } from "@/content/study/dates"
+
+// "2026-11-17" -> "November 17, 2026". Fixed timezone so server and client text match.
+const longDate = (d: string) =>
+  new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
 
 type Props = { params: Promise<{ slug: string }> }
 
@@ -47,6 +52,10 @@ export default async function StudyPageRoute({ params }: Props) {
   const same = live.filter((p) => p.subject === page.subject)
   const start = same.length ? [...page.slug].reduce((n, c) => n + c.charCodeAt(0), 0) % same.length : 0
   const related = [...same.slice(start), ...same.slice(0, start), ...live.filter((p) => p.subject !== page.subject)].slice(0, 3)
+  const dates = studyDates[page.slug]
+  const url = `https://www.quizliai.com/study/${page.slug}`
+  // Byline is the organization until AR approves a named person (blog-profile.md).
+  const org = { "@type": "Organization", name: "QuizliAI", url: "https://www.quizliai.com" }
 
   return (
     <>
@@ -65,8 +74,21 @@ export default async function StudyPageRoute({ params }: Props) {
               ],
             },
             {
+              "@type": "Article",
+              headline: page.title,
+              description: page.context,
+              about: page.subject,
+              url,
+              mainEntityOfPage: url,
+              inLanguage: "en",
+              author: org,
+              publisher: { ...org, logo: { "@type": "ImageObject", url: "https://www.quizliai.com/icon.png" } },
+              image: page.video ? `https://i.ytimg.com/vi/${page.video.id}/hqdefault.jpg` : "https://www.quizliai.com/og.png",
+              ...(dates && { datePublished: dates.published, dateModified: dates.modified }),
+            },
+            {
               "@type": "FAQPage",
-              mainEntity: page.flashcards.map((c) => ({
+              mainEntity: [...(page.followUps ?? []), ...page.flashcards].map((c) => ({
                 "@type": "Question",
                 name: c.q,
                 acceptedAnswer: { "@type": "Answer", text: c.a },
@@ -80,6 +102,19 @@ export default async function StudyPageRoute({ params }: Props) {
       <main id="main" className="mx-auto w-full max-w-[45rem] pl-4 pr-4 pb-28 pt-8 min-[500px]:pb-16 min-[500px]:pr-28 md:pl-6 min-[940px]:pr-6 lg:pt-12">
         <p className="text-subheadline font-semibold text-rust-on-tint">{page.subject}</p>
         <h1 className="mt-1 font-serif text-large-title text-label">{page.title}</h1>
+        <p className="mt-2 text-footnote text-supporting">
+          By QuizliAI
+          {dates && (
+            <>
+              {" · "}Published <time dateTime={dates.published}>{longDate(dates.published)}</time>
+              {dates.modified !== dates.published && (
+                <>
+                  {" · "}Last updated <time dateTime={dates.modified}>{longDate(dates.modified)}</time>
+                </>
+              )}
+            </>
+          )}
+        </p>
         <p className="mt-4 text-body text-label">{page.context}</p>
 
         {page.video && (
@@ -96,6 +131,20 @@ export default async function StudyPageRoute({ params }: Props) {
               by {page.video.channel} on YouTube. This page is our own summary and questions. The channel did not make or approve it.
             </figcaption>
           </figure>
+        )}
+
+        {page.followUps && page.followUps.length > 0 && (
+          <section aria-labelledby="ask-h" className="section-rule mt-10 pt-8">
+            <h2 id="ask-h" className="text-title3 font-semibold text-label">Questions students ask</h2>
+            <div className="mt-4 space-y-6">
+              {page.followUps.map((f) => (
+                <div key={f.q}>
+                  <h3 className="text-headline text-label">{f.q}</h3>
+                  <p className="mt-1.5 text-body text-label">{f.a}</p>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
         <section aria-labelledby="cards-h" className="section-rule mt-10 pt-8">
