@@ -320,3 +320,7 @@
   status = 302
   force = true
 # END short-address redirects
+
+# IndexNow: after each production deploy, send new or changed sitemap URLs.
+[[plugins]]
+  package = "/netlify/plugins/indexnow"
