@@ -87,7 +87,7 @@ export default async function StudyPageRoute({ params }: Props) {
             },
             {
               "@type": "FAQPage",
-              mainEntity: page.flashcards.map((c) => ({
+              mainEntity: [...(page.followUps ?? []), ...page.flashcards].map((c) => ({
                 "@type": "Question",
                 name: c.q,
                 acceptedAnswer: { "@type": "Answer", text: c.a },
@@ -130,6 +130,20 @@ export default async function StudyPageRoute({ params }: Props) {
               by {page.video.channel} on YouTube. This page is our own summary and questions. The channel did not make or approve it.
             </figcaption>
           </figure>
+        )}
+
+        {page.followUps && page.followUps.length > 0 && (
+          <section aria-labelledby="ask-h" className="mt-10">
+            <h2 id="ask-h" className="text-title3 font-semibold text-label">Questions students ask</h2>
+            <div className="mt-4 space-y-6">
+              {page.followUps.map((f) => (
+                <div key={f.q}>
+                  <h3 className="text-headline text-label">{f.q}</h3>
+                  <p className="mt-1.5 text-body text-label">{f.a}</p>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
         <h2 className="mt-10 text-title3 font-semibold text-label">3 flashcards</h2>
