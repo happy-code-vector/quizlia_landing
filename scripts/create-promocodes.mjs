@@ -10,6 +10,7 @@
 //   node scripts/create-promocodes.mjs LAUNCH100 --dry-run         # print only, no write
 //   node scripts/create-promocodes.mjs LAUNCH100 --force           # overwrite existing
 import { readFileSync } from "fs";
+import { randomBytes } from "node:crypto";
 import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
@@ -39,10 +40,11 @@ if (isNaN(DAYS) || DAYS <= 0) {
   process.exit(1);
 }
 
-// Random codes use an unambiguous alphabet (no 0/O/1/I).
+// Random codes use an unambiguous 32-symbol alphabet (no 0/O/1/I) with
+// crypto.randomBytes and 8 chars (32^8 ≈ 1.1T combinations, zero modulo bias).
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const randomCode = () =>
-  Array.from({ length: 6 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join("");
+  Array.from(randomBytes(8), (b) => ALPHABET[b & 31]).join("");
 
 const codes = [
   ...explicit.map((c) => c.toUpperCase()),
