@@ -175,4 +175,48 @@ describe("play-verify", () => {
     });
     assert.equal(noCreds, null);
   });
+
+  it("falls back to base64-encoded FIREBASE_SERVICE_ACCOUNT_B64 when GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is unset", async () => {
+    const prevPlay = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
+    const prevFbB64 = process.env.FIREBASE_SERVICE_ACCOUNT_B64;
+    const prevFb = process.env.FIREBASE_SERVICE_ACCOUNT;
+    const prevToken = process.env.GOOGLE_PLAY_ACCESS_TOKEN;
+
+    delete process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
+    delete process.env.GOOGLE_PLAY_ACCESS_TOKEN;
+    delete process.env.FIREBASE_SERVICE_ACCOUNT;
+    process.env.FIREBASE_SERVICE_ACCOUNT_B64 = Buffer.from(SAMPLE_SA_JSON, "utf8").toString(
+      "base64"
+    );
+
+    try {
+      let sentAssertion = "";
+      const mockFetch: typeof fetch = async (_input, init) => {
+        const params = new URLSearchParams(String(init?.body ?? ""));
+        sentAssertion = params.get("assertion") ?? "";
+        return new Response(
+          JSON.stringify({ access_token: "fb_b64_bearer", expires_in: 3600 }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      };
+
+      const token = await getGooglePlayAccessToken({ fetchImpl: mockFetch });
+      assert.equal(token, "fb_b64_bearer");
+      assert.ok(sentAssertion.length > 0);
+      const payload = JSON.parse(
+        Buffer.from(sentAssertion.split(".")[1], "base64url").toString("utf8")
+      );
+      assert.equal(payload.scope, ANDROID_PUBLISHER_SCOPE);
+      assert.equal(payload.iss, "play-verifier@quizliai-test.iam.gserviceaccount.com");
+    } finally {
+      if (prevPlay === undefined) delete process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
+      else process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = prevPlay;
+      if (prevFbB64 === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT_B64;
+      else process.env.FIREBASE_SERVICE_ACCOUNT_B64 = prevFbB64;
+      if (prevFb === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT;
+      else process.env.FIREBASE_SERVICE_ACCOUNT = prevFb;
+      if (prevToken === undefined) delete process.env.GOOGLE_PLAY_ACCESS_TOKEN;
+      else process.env.GOOGLE_PLAY_ACCESS_TOKEN = prevToken;
+    }
+  });
 });

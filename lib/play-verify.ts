@@ -96,6 +96,32 @@ export function buildServiceAccountJwt(
 }
 
 /**
+ * Resolves raw service-account JSON for minting an `androidpublisher`-scoped
+ * OAuth2 token. Prefers an explicit override or dedicated
+ * `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, and falls back to the existing
+ * `FIREBASE_SERVICE_ACCOUNT_B64` / `FIREBASE_SERVICE_ACCOUNT` credential
+ * already deployed on Netlify for `www.quizliai.com`.
+ */
+function resolvePlayServiceAccountJson(explicit?: string): string {
+  if (explicit !== undefined) return explicit.trim();
+
+  const dedicated = (process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON ?? "").trim();
+  if (dedicated) return dedicated;
+
+  const firebaseB64 = (process.env.FIREBASE_SERVICE_ACCOUNT_B64 ?? "").trim();
+  if (firebaseB64) {
+    try {
+      return Buffer.from(firebaseB64, "base64").toString("utf8").trim();
+    } catch {
+      console.error("[play-verify] invalid base64 in FIREBASE_SERVICE_ACCOUNT_B64");
+      return "";
+    }
+  }
+
+  return (process.env.FIREBASE_SERVICE_ACCOUNT ?? "").trim();
+}
+
+/**
  * Exchanges a service account JSON for an `androidpublisher`-scoped OAuth2
  * bearer token, caching in memory until 5 minutes before expiry.
  */
@@ -112,11 +138,7 @@ export async function getGooglePlayAccessToken(options?: {
   ).trim();
   if (override) return override;
 
-  const rawJson = (
-    options?.serviceAccountJson ??
-    process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON ??
-    ""
-  ).trim();
+  const rawJson = resolvePlayServiceAccountJson(options?.serviceAccountJson);
   if (!rawJson) return null;
 
   let creds: ServiceAccountCredentials;
@@ -216,7 +238,9 @@ export async function verifyGooglePlaySubscription(
 
   const bearer = await getGooglePlayAccessToken(options);
   if (!bearer) {
-    console.error("[play-verify] GOOGLE_PLAY_SERVICE_ACCOUNT_JSON not configured");
+    console.error(
+      "[play-verify] GOOGLE_PLAY_SERVICE_ACCOUNT_JSON / FIREBASE_SERVICE_ACCOUNT_B64 not configured"
+    );
     return null;
   }
 
