@@ -16,6 +16,14 @@ interface Jwk {
 }
 
 let jwkCache: { keys: Jwk[]; fetchedAt: number } | null = null;
+const JWK_FORCE_REFRESH_COOLDOWN_MS = 60 * 1000;
+let lastForceRefreshAt = 0;
+
+/** Test helper to clear cached Google public keys and cooldown state. */
+export function resetJwkCacheForTest(): void {
+  jwkCache = null;
+  lastForceRefreshAt = 0;
+}
 
 function b64urlToBuffer(input: string): Uint8Array {
   const base64 = input.replace(/-/g, "+").replace(/_/g, "/");
@@ -26,11 +34,17 @@ function b64urlToBuffer(input: string): Uint8Array {
   return bytes;
 }
 
-async function getJwks(): Promise<Jwk[]> {
+async function getJwks(forceRefresh = false): Promise<Jwk[]> {
   const now = Date.now();
-  if (jwkCache && now - jwkCache.fetchedAt < 24 * 60 * 60 * 1000) {
-    return jwkCache.keys;
+  if (jwkCache) {
+    if (!forceRefresh && now - jwkCache.fetchedAt < 24 * 60 * 60 * 1000) {
+      return jwkCache.keys;
+    }
+    if (forceRefresh && now - lastForceRefreshAt < JWK_FORCE_REFRESH_COOLDOWN_MS) {
+      return jwkCache.keys;
+    }
   }
+  if (forceRefresh) lastForceRefreshAt = now;
   const response = await fetch(JWK_URL);
   if (!response.ok) throw new Error("Could not fetch Firebase public keys");
   const data = (await response.json()) as { keys: Jwk[] };
@@ -77,7 +91,13 @@ export async function verifyIdToken(token: string): Promise<VerifiedToken | null
     if (header.alg !== "RS256" || !header.kid) return null;
 
     const keys = await getJwks();
-    const jwk = keys.find((k) => k.kid === header.kid);
+    let jwk = keys.find((k) => k.kid === header.kid);
+    if (!jwk) {
+      // Google rotates signing keys periodically; refetch once (with cooldown)
+      // on an unknown kid instead of failing logins until the 24h TTL expires.
+      const refreshed = await getJwks(true);
+      jwk = refreshed.find((k) => k.kid === header.kid);
+    }
     if (!jwk) return null;
 
     // Signed content is the LITERAL ASCII text "header.payload" (the

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canGenerate, meterGeneration } from "@/lib/quota";
+import { canGenerate, meterGeneration, refundAccountGeneration, type PlanKind } from "@/lib/quota";
 import { resolveCaller } from "@/lib/token-verify";
 import { generateCore } from "@/lib/generate-core";
 import { youtubeVideoId, getTranscript } from "@/lib/transcript";
@@ -27,18 +27,32 @@ function youtubeErrorCode(message: string): string {
 // one linked account = one budget everywhere. No service account: the
 // caller's token is verified against Google's public certs (token-verify)
 // and the counter is written under tamper-proof rules with that same token.
-async function checkQuota(token: string, uid: string, setId?: string): Promise<Response | null> {
+async function checkQuota(
+  token: string,
+  uid: string,
+  setId?: string
+): Promise<{ error: Response | null; plan: PlanKind; charged: boolean }> {
   try {
     const result = await meterGeneration(token, uid, setId);
-    if (result.ok) return null;
+    if (result.ok) {
+      return { error: null, plan: result.plan ?? "free", charged: result.charged === true };
+    }
 
-    return NextResponse.json(
-      { error: result.message, upgrade: true },
-      { status: result.status }
-    );
+    return {
+      error: NextResponse.json(
+        { error: result.message, upgrade: true },
+        { status: result.status }
+      ),
+      plan: "free",
+      charged: false,
+    };
   } catch (error) {
     console.error("Quota check failed:", error);
-    return NextResponse.json({ error: "Could not verify generation quota" }, { status: 500 });
+    return {
+      error: NextResponse.json({ error: "Could not verify generation quota" }, { status: 500 }),
+      plan: "free",
+      charged: false,
+    };
   }
 }
 
@@ -173,8 +187,11 @@ export async function POST(request: NextRequest) {
 
     // Server-side quota gate. The web sends one study_pack request per
     // generation; setId still dedupes metering against client re-fires.
-    const quotaError = await checkQuota(token, caller.uid, setId);
-    if (quotaError) return quotaError;
+    const quota = await checkQuota(token, caller.uid, setId);
+    if (quota.error) return quota.error;
+    const refundIfCharged = async () => {
+      if (quota.charged) await refundAccountGeneration(caller.uid, quota.plan);
+    };
 
     // Margin floor (items 22-24), account path: enforce only when the
     // subscription mirror carries a purchase id (item 28); always record.
@@ -184,6 +201,7 @@ export async function POST(request: NextRequest) {
       const est = estimateCents("gemini-3.1-flash-lite", estInput, RESERVE_OUTPUT_TOKENS);
       const check = await checkBudget(budget.key, budget.plan, est);
       if (!check.ok) {
+        await refundIfCharged();
         return NextResponse.json(
           { success: false, error: "budget_reached", message: check.message, resetAt: check.resetAt },
           { status: 429 }
@@ -192,6 +210,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!type || !content) {
+      await refundIfCharged();
       return NextResponse.json(
         { error: "Missing type or content" },
         { status: 400 }
@@ -222,6 +241,7 @@ export async function POST(request: NextRequest) {
       );
     }
     if (!result.ok) {
+      await refundIfCharged();
       // YouTube failures map back to this route's error codes
       // (video_too_long / no_captions / bad_link); everything else keeps
       // the message-as-error shape this route has always used.
@@ -246,6 +266,7 @@ export async function POST(request: NextRequest) {
 
     // Check if AI returned an error response
     if (parsed.error) {
+      await refundIfCharged();
       const errorMessage = parsed.message || "Unable to generate content from the provided source";
       console.error("AI returned error:", parsed);
       return NextResponse.json(
@@ -260,6 +281,7 @@ export async function POST(request: NextRequest) {
 
     // Validate that we have actual content based on type
     if (type === "note" && (!parsed.title || !parsed.key_findings || !parsed.quick_summary)) {
+      await refundIfCharged();
       console.error("Invalid note structure:", parsed);
       return NextResponse.json(
         {
@@ -272,6 +294,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (type === "flashcard" && (!parsed.flashcards || !Array.isArray(parsed.flashcards) || parsed.flashcards.length === 0)) {
+      await refundIfCharged();
       console.error("Invalid flashcard structure:", parsed);
       return NextResponse.json(
         {
@@ -284,6 +307,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (type === "quiz" && (!parsed.quizzes || !Array.isArray(parsed.quizzes) || parsed.quizzes.length === 0)) {
+      await refundIfCharged();
       console.error("Invalid quiz structure:", parsed);
       return NextResponse.json(
         {
@@ -301,6 +325,7 @@ export async function POST(request: NextRequest) {
       const quizzes = Array.isArray(parsed.quizzes) ? parsed.quizzes : [];
       // The note is the one mandatory artifact; cards/quiz degrade to [].
       if (!note || !note.title || !note.key_findings || !note.quick_summary) {
+        await refundIfCharged();
         console.error("Invalid study_pack note structure:", parsed);
         return NextResponse.json(
           {

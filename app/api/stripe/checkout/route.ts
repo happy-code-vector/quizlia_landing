@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { verifyIdToken } from "@/lib/token-verify";
 import { getAdminDb } from "@/lib/admin-firestore";
+import { isSubscriptionEntryActive, type SubscriptionEntry } from "@/lib/quota";
 
 export const dynamic = 'force-dynamic';
 
@@ -94,8 +95,8 @@ export async function POST(request: NextRequest) {
         { status: 503 }
       );
     }
-    const hasActive = Object.values(subs ?? {}).some(
-      (s) => (s as { active?: boolean } | null)?.active === true
+    const hasActive = Object.values(subs ?? {}).some((s) =>
+      isSubscriptionEntryActive(s as SubscriptionEntry | null)
     );
     if (hasActive) {
       return NextResponse.json(

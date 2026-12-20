@@ -60,9 +60,7 @@ export async function POST(request: NextRequest) {
             subscriptions: {
               [entitlement.productField]: {
                 active: true,
-                ...(entitlement.renewalDate && {
-                  renewalDate: entitlement.renewalDate,
-                }),
+                renewalDate: entitlement.renewalDate ?? entitlement.expiresAt,
                 ...(entitlement.originalTransactionId && {
                   originalTransactionId: entitlement.originalTransactionId,
                 }),

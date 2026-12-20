@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { chatCore } from "@/lib/chat-core";
-import { meterChat } from "@/lib/quota";
+import { meterChat, refundAccountChat } from "@/lib/quota";
 import { resolveCaller } from "@/lib/token-verify";
 
 export const dynamic = "force-dynamic";
@@ -52,6 +52,9 @@ export async function POST(request: NextRequest) {
 
     const result = await chatCore(question, context, body.profile_type === "child" ? "child" : "adult");
     if (!result.ok) {
+      if (quota.charged && quota.plan) {
+        await refundAccountChat(caller.uid, quota.plan);
+      }
       return NextResponse.json({ error: result.message }, { status: result.status });
     }
     return NextResponse.json({ success: true, answer: result.answer });

@@ -42,7 +42,7 @@ afterEach(() => {
 
 test("free account: first generation is allowed and marks the free note used", async () => {
   const r = await meterGeneration("tok", "u1");
-  assert.deepEqual(r, { ok: true });
+  assert.deepEqual(r, { ok: true, plan: "free", charged: true });
   assert.equal(patches.length, 1);
   assert.deepEqual(patches[0].freeUsed, { booleanValue: true });
 });
@@ -59,7 +59,7 @@ test("free account: second generation answers 429 (this opens the iOS paywall)",
 test("subscriber whose receipt reached the server is not blocked by the used free note", async () => {
   userDoc = { fields: subs("individual_yearly"), updateTime: "u" };
   quotaDoc = { fields: { freeUsed: { booleanValue: true }, date: { stringValue: today() } }, updateTime: "t0" };
-  assert.deepEqual(await meterGeneration("tok", "u1"), { ok: true });
+  assert.deepEqual(await meterGeneration("tok", "u1"), { ok: true, plan: "individual", charged: true });
 });
 
 test("individual and weekly cap at 5 per day, family at 15", async () => {
@@ -69,7 +69,11 @@ test("individual and weekly cap at 5 per day, family at 15", async () => {
     const r = await meterGeneration("tok", "u1");
     assert.equal((r as any).status, 429, field);
     quotaDoc = { fields: { date: { stringValue: today() }, used: { integerValue: String(limit - 1) } }, updateTime: "t0" };
-    assert.deepEqual(await meterGeneration("tok", "u1"), { ok: true }, field);
+    assert.deepEqual(
+      await meterGeneration("tok", "u1"),
+      { ok: true, plan: field === "family_yearly" ? "family" : "individual", charged: true },
+      field
+    );
   }
   assert.deepEqual(GENERATION_LIMITS, { individual: 5, family: 15 });
 });
@@ -77,6 +81,6 @@ test("individual and weekly cap at 5 per day, family at 15", async () => {
 test("yesterday's count does not carry over", async () => {
   userDoc = { fields: subs("individual_yearly"), updateTime: "u" };
   quotaDoc = { fields: { date: { stringValue: "2000-01-01" }, used: { integerValue: "5" } }, updateTime: "t0" };
-  assert.deepEqual(await meterGeneration("tok", "u1"), { ok: true });
+  assert.deepEqual(await meterGeneration("tok", "u1"), { ok: true, plan: "individual", charged: true });
   assert.deepEqual(patches[0].used, { integerValue: "1" });
 });

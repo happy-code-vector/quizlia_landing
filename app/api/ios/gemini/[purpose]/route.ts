@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canGenerate, meterGeneration, meterChat } from "@/lib/quota";
+import { canGenerate, meterGeneration, meterChat, refundAccountGeneration, refundAccountChat, type PlanKind } from "@/lib/quota";
 import { exchangeRefreshToken } from "@/lib/token-verify";
 import {
   verifyAppCheck,
@@ -46,7 +46,11 @@ const GEMINI_URL =
 // longer videos are rejected with a clear error instead of billed.
 const MAX_VIDEO_SECONDS = 60 * 60;
 
-async function checkQuota(purpose: string, token: string, uid: string): Promise<Response | null> {
+async function checkQuota(
+  purpose: string,
+  token: string,
+  uid: string
+): Promise<{ error: Response | null; plan: PlanKind; charged: boolean }> {
   // Shared budget with the web app (lib/quota): same doc, same units,
   // same plan limits — one linked account, one budget. Chat/onboarding
   // uses a separate generous bucket so it never eats generations.
@@ -54,11 +58,17 @@ async function checkQuota(purpose: string, token: string, uid: string): Promise<
     ? await meterGeneration(token, uid)
     : await meterChat(token, uid);
 
-  if (result.ok) return null;
-  return NextResponse.json(
-    { error: { code: result.status, message: result.message } },
-    { status: result.status }
-  );
+  if (result.ok) {
+    return { error: null, plan: result.plan ?? "free", charged: result.charged === true };
+  }
+  return {
+    error: NextResponse.json(
+      { error: { code: result.status, message: result.message } },
+      { status: result.status }
+    ),
+    plan: "free",
+    charged: false,
+  };
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ purpose: string }> }) {
@@ -263,7 +273,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     sourceEstTokens = Math.ceil(source.content.length / 4);
   }
 
-  let refundMeteredDevice: (() => Promise<void>) | null = null;
+  let refundMetered: (() => Promise<void>) | null = null;
   if (device) {
     const plan = devicePlan(device.entitlement);
     const meter = purpose === "generation"
@@ -279,7 +289,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     // gate, so any failure after this point gives the unit back — a failed
     // model call must not consume a device's free note or a lifetime chat
     // message. Never throws into the failing response it accompanies.
-    refundMeteredDevice = async () => {
+    refundMetered = async () => {
       try {
         if (purpose === "generation") await refundDeviceGeneration(device!.deviceId, plan);
         else await refundDeviceChat(device!.deviceId, plan);
@@ -288,8 +298,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       }
     };
   } else if (caller) {
-    const quotaError = await checkQuota(purpose, accountToken, caller.uid);
-    if (quotaError) return quotaError;
+    const quota = await checkQuota(purpose, accountToken, caller.uid);
+    if (quota.error) return quota.error;
+    if (quota.charged) {
+      refundMetered = async () => {
+        try {
+          if (purpose === "generation") await refundAccountGeneration(caller.uid, quota.plan);
+          else await refundAccountChat(caller.uid, quota.plan);
+        } catch (error) {
+          console.error("account meter refund failed:", error);
+        }
+      };
+    }
   }
 
   if (isNewShape) {
@@ -314,7 +334,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       const est = estimateCents("gemini-3.1-flash-lite", sourceEstTokens, RESERVE_OUTPUT_TOKENS);
       const check = await checkBudget(budgetKey!, budgetPlan, est);
       if (!check.ok) {
-        await refundMeteredDevice?.();
+        await refundMetered?.();
         return NextResponse.json(
           { error: { code: "budget_reached", message: check.message }, resetAt: check.resetAt },
           { status: 429 }
@@ -337,7 +357,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       // The transcript failed before the stream opened — nothing is
       // delivered, so the metered unit goes back (item 42).
       console.error("stream transcript error:", error);
-      await refundMeteredDevice?.();
+      await refundMetered?.();
       return NextResponse.json(
         { error: { code: 500, message: "Could not read this video's captions" } },
         { status: 500 }
@@ -424,7 +444,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
                 estimated: false,
               });
             }
-            void refundMeteredDevice?.();
+            void refundMetered?.();
             try {
               controller.enqueue(encoder.encode(JSON.stringify({ part: "error", message: "Generation failed" }) + "\n"));
             } catch {}
@@ -445,7 +465,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       fileData: body.fileData,
     });
     if (!result.ok) {
-      await refundMeteredDevice?.();
+      await refundMetered?.();
       return NextResponse.json(
         { error: { code: result.status, message: result.message } },
         { status: result.status }
@@ -497,7 +517,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     if (budget?.plan) {
       const check = await checkBudget(budget.key, budget.plan, estimateCents("gemini-3.1-flash-lite", Math.ceil(source.length / 4), 500));
       if (!check.ok) {
-        await refundMeteredDevice?.();
+        await refundMetered?.();
         return NextResponse.json(
           { error: { code: check.kind === "daily" ? "budget_reached" : "budget_reached", message: check.message }, resetAt: check.resetAt },
           { status: 429 }
@@ -514,7 +534,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       note_id: typeof body.note_id === "string" ? body.note_id : undefined,
     });
     if (!result.ok) {
-      await refundMeteredDevice?.();
+      await refundMetered?.();
       return NextResponse.json(
         { error: { code: result.status, message: result.message } },
         { status: result.status }
@@ -543,7 +563,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     if (budget?.plan) {
       const check = await checkBudget(budget.key, budget.plan, estimateCents("gemini-3.1-flash-lite", Math.ceil(String(body.context).length / 4), 2048));
       if (!check.ok) {
-        await refundMeteredDevice?.();
+        await refundMetered?.();
         return NextResponse.json(
           { error: { code: "budget_reached", message: check.message }, resetAt: check.resetAt },
           { status: 429 }
@@ -553,7 +573,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     const profile = body.profile_type === "child" || body.isChild === true ? "child" : "adult";
     const result = await chatCore(body.question, body.context, profile);
     if (!result.ok) {
-      await refundMeteredDevice?.();
+      await refundMetered?.();
       return NextResponse.json(
         { error: { code: result.status, message: result.message } },
         { status: result.status }
@@ -575,7 +595,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   // Legacy proxy path (old body shape): a non-2xx upstream means the
   // caller got nothing — refund the metered device unit (item 42).
   const proxied = await proxyToGemini(purpose, body);
-  if (proxied.status >= 400) await refundMeteredDevice?.();
+  if (proxied.status >= 400) await refundMetered?.();
   // The shipped app's chat (serverTutorContract is off) and any old-shape
   // generation land here. Measured from Gemini's own usage block. Two
   // records, same as the tutor and generation branches: the cost log, and

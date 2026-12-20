@@ -13,6 +13,7 @@
 // calendar month for annual plans, ISO week for weekly. Deterministic and
 // server-computable without per-user anchors.
 import { getAdminDb } from "@/lib/admin-firestore";
+import { isSubscriptionEntryActive } from "@/lib/quota";
 
 // Per-1M-token prices (AR, verified 2026-10-20): [input, cached-input, output]
 export const MODEL_PRICES = {
@@ -184,7 +185,7 @@ export async function checkBudget(
       ok: false,
       kind: "daily",
       resetAt: reset.toISOString(),
-      message: "Daily study limit reached. It resets at midnight.",
+      message: "Daily study limit reached. It resets at midnight UTC.",
     };
   }
   return { ok: true, softStepDown: periodSpentCents > BUDGETS[plan].cents * 0.75 };
@@ -263,10 +264,10 @@ export async function resolveAccountBudget(uid: string): Promise<AccountBudget> 
     const snap = await db.collection("users").doc(uid).get();
     const subs = ((snap.data() ?? {}).subscriptions ?? {}) as Record<
       string,
-      { active?: boolean; originalTransactionId?: string }
+      { active?: boolean; renewalDate?: unknown; originalTransactionId?: string }
     >;
     for (const [field, sub] of Object.entries(subs)) {
-      if (sub?.active && sub.originalTransactionId) {
+      if (isSubscriptionEntryActive(sub) && sub?.originalTransactionId) {
         const plan: BudgetPlan =
           field === "weekly" ? "weekly" : field === "individual_yearly" ? "individual" : "family";
         return { key: `otxn:${sub.originalTransactionId}`, plan };

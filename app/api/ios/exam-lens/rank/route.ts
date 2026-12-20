@@ -9,7 +9,7 @@ import {
 } from "@/lib/caller";
 import { meterDeviceScan, refundDeviceScan, readDevice, type DeviceDoc } from "@/lib/devices";
 import { getAdminDb } from "@/lib/admin-firestore";
-import { planFromSubscriptions, today, type PlanKind } from "@/lib/quota";
+import { planFromUserRecord, today, type PlanKind, type SubscriptionEntry } from "@/lib/quota";
 import {
   normalizeSentences,
   isMostlyNoise,
@@ -79,10 +79,19 @@ async function accountPlan(uid: string): Promise<{ plan: PlanKind; admin: boolea
     const db = await getAdminDb();
     const snap = await db.collection("users").doc(uid).get();
     const doc = (snap.data() ?? {}) as {
-      subscriptions?: Record<string, { active?: boolean }>;
+      subscriptions?: Record<string, SubscriptionEntry>;
+      freePlanActive?: boolean;
+      freePlanExpiresAt?: unknown;
       admin?: boolean;
     };
-    return { plan: planFromSubscriptions(doc.subscriptions ?? {}), admin: Boolean(doc.admin) };
+    return {
+      plan: planFromUserRecord({
+        subscriptions: doc.subscriptions ?? {},
+        freePlanActive: doc.freePlanActive,
+        freePlanExpiresAt: doc.freePlanExpiresAt,
+      }),
+      admin: Boolean(doc.admin),
+    };
   } catch (err) {
     console.warn("[exam-lens] users read failed, treating as free:", err);
     return { plan: "free", admin: false };
@@ -177,7 +186,7 @@ export async function POST(request: NextRequest) {
     const scansToday = deviceDoc.scanDate === today() ? deviceDoc.scanUsed ?? 0 : 0;
     if (scansToday >= limit) {
       const preVe1 = !(await hasCompletedStudySet(deviceDoc, caller?.uid ?? null));
-      return errorResponse(429, "scan_limit", "Daily scan limit reached. Resets at midnight.", {
+      return errorResponse(429, "scan_limit", "Daily scan limit reached. Resets at midnight UTC.", {
         preVe1,
         resetAt: nextResetAt(),
       });

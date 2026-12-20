@@ -132,7 +132,7 @@ export async function meterDeviceGeneration(
     const limit = plan === "family" ? GENERATION_LIMITS.family : GENERATION_LIMITS.individual;
     const used = sameDay ? d.used ?? 0 : 0;
     if (used >= limit) {
-      return { patch: {}, result: { ok: false, status: 429, message: `Daily limit reached (${limit} generations per day). Resets at midnight.` } };
+      return { patch: {}, result: { ok: false, status: 429, message: `Daily limit reached (${limit} generations per day). Resets at midnight UTC.` } };
     }
     return {
       patch: { date, used: used + 1, ...(setId && { recentSets: [...(sameDay ? d.recentSets ?? [] : []), setId].slice(-10) }) },
@@ -181,7 +181,7 @@ export async function meterDeviceScan(deviceId: string, limit: number): Promise<
     const date = today();
     const used = d.scanDate === date ? d.scanUsed ?? 0 : 0;
     if (used >= limit) {
-      return { patch: {}, result: { ok: false, status: 429, message: "Daily scan limit reached. Resets at midnight." } };
+      return { patch: {}, result: { ok: false, status: 429, message: "Daily scan limit reached. Resets at midnight UTC." } };
     }
     return {
       patch: { scanDate: date, scanUsed: used + 1 },

@@ -53,26 +53,34 @@ service cloud.firestore {
         && data.get('promoExpiresAt', null) == null;
     }
 
+    // Server-written entitlement fields cannot be modified OR dropped by clients
+    // (dropping subscriptions would wipe Stripe's trial footprint & active guard).
+    function subscriptionsUnchanged(oldData, newData) {
+      return ('subscriptions' in oldData)
+        ? ('subscriptions' in newData && newData.subscriptions == oldData.subscriptions)
+        : (!('subscriptions' in newData)
+            || newData.subscriptions == null
+            || (newData.subscriptions is map && newData.subscriptions.size() == 0));
+    }
+
+    function protectedFieldUnchanged(oldData, newData, key) {
+      return (key in oldData)
+        ? (key in newData && newData[key] == oldData[key])
+        : (! (key in newData) || newData[key] == null || newData[key] == false);
+    }
+
     // User doc updates: preserve server-written admin flag and entitlements.
-    // On update, the post-write value of `admin` (absent = keeps the current
-    // value via merge) must equal the pre-write value; a full replace that
-    // drops it is DENIED (no silent de-admining). For server-written
-    // entitlement fields, unchanged merges pass while any client-side change
-    // is denied (dropping a field is self-harm only; webhooks re-write it).
+    // On update, the post-write value of `admin` must equal the pre-write value;
+    // dropping `subscriptions` or promo fields is DENIED so users cannot wipe
+    // their trial history or active subscription record.
     function isValidUserUpdate(oldData, newData) {
       return newData.get('admin', false) == oldData.get('admin', false)
-        && newData.get('subscriptions', oldData.get('subscriptions', null))
-           == oldData.get('subscriptions', null)
-        && newData.get('freePlanActive', oldData.get('freePlanActive', null))
-           == oldData.get('freePlanActive', null)
-        && newData.get('freePlanExpiresAt', oldData.get('freePlanExpiresAt', null))
-           == oldData.get('freePlanExpiresAt', null)
-        && newData.get('promoApplied', oldData.get('promoApplied', null))
-           == oldData.get('promoApplied', null)
-        && newData.get('promoAppliedAt', oldData.get('promoAppliedAt', null))
-           == oldData.get('promoAppliedAt', null)
-        && newData.get('promoExpiresAt', oldData.get('promoExpiresAt', null))
-           == oldData.get('promoExpiresAt', null);
+        && subscriptionsUnchanged(oldData, newData)
+        && protectedFieldUnchanged(oldData, newData, 'freePlanActive')
+        && protectedFieldUnchanged(oldData, newData, 'freePlanExpiresAt')
+        && protectedFieldUnchanged(oldData, newData, 'promoApplied')
+        && protectedFieldUnchanged(oldData, newData, 'promoAppliedAt')
+        && protectedFieldUnchanged(oldData, newData, 'promoExpiresAt');
     }
 
     // Quiz attempt schema validation (iOS, web, and Android).

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canGenerate, meterGeneration } from "@/lib/quota";
+import { canGenerate, meterGeneration, refundAccountGeneration, type PlanKind } from "@/lib/quota";
 import { exchangeRefreshToken } from "@/lib/token-verify";
 import {
   verifyAppCheck,
@@ -9,7 +9,7 @@ import {
   devicePlan,
   type DeviceCaller,
 } from "@/lib/caller";
-import { canDeviceGenerate, meterDeviceGeneration } from "@/lib/devices";
+import { canDeviceGenerate, meterDeviceGeneration, refundDeviceGeneration } from "@/lib/devices";
 import { getTranscript, youtubeVideoId } from "@/lib/transcript";
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
@@ -203,12 +203,19 @@ export async function POST(request: NextRequest) {
     return error(422, "no_captions", "This video has no captions we can read. Try another video or the sample.");
   }
 
+  let refundMetered: (() => Promise<void>) | null = null;
   if (device) {
-    const meter = await meterDeviceGeneration(device.deviceId, devicePlan(device.entitlement), `video-${videoId}`);
+    const plan = devicePlan(device.entitlement);
+    const meter = await meterDeviceGeneration(device.deviceId, plan, `video-${videoId}`);
     if (!meter.ok) return error(meter.status, "quota", meter.message);
+    refundMetered = () => refundDeviceGeneration(device!.deviceId, plan);
   } else if (caller) {
     const quota = await meterGeneration(accountToken, caller.uid, `video-${videoId}`);
     if (!quota.ok) return error(quota.status, "quota", quota.message);
+    if (quota.charged) {
+      const chargedPlan: PlanKind = quota.plan ?? "free";
+      refundMetered = () => refundAccountGeneration(caller.uid, chargedPlan);
+    }
   }
 
   const prompt = buildPrompt(
@@ -232,6 +239,7 @@ export async function POST(request: NextRequest) {
       estimateCents("claude-haiku-5-5", Math.ceil(Math.min(transcript.text.length, MAX_TRANSCRIPT_CHARS) / 4), 4000)
     );
     if (!check.ok) {
+      await refundMetered?.();
       timingLog("generation", {
         source: "youtube", route: "study-from-video", ok: 0, error: "budget_reached",
         transcriptMs, totalMs: Date.now() - startedAt,
@@ -272,7 +280,10 @@ export async function POST(request: NextRequest) {
     outputTokens: costSink.outTokens,
     costMicroUsd: sinkMicroUsd(costSink),
   });
-  if (!result) return error(502, "model_failed", "We couldn't build your notes this time. Please try again.");
+  if (!result) {
+    await refundMetered?.();
+    return error(502, "model_failed", "We couldn't build your notes this time. Please try again.");
+  }
 
   // Item 5: the app saves sourceText locally (never Firestore-synced —
   // the 1 MiB doc limit, item 17) and uses it as the tutor's source_text.

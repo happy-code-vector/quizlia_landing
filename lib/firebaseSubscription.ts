@@ -141,6 +141,8 @@ export async function getFirebaseSubscription(email: string): Promise<UserSubscr
           ? new Date(sub.renewalDate)
           : null;
 
+      if (renewalDate && renewalDate <= new Date()) continue;
+
       return {
         planId,
         status: "active",
@@ -163,37 +165,6 @@ export async function getFirebaseSubscription(email: string): Promise<UserSubscr
     return null;
   }
 }
-
-// NOTE (2026-10-21): production subscriptions are server-written (Stripe
-// webhook + /api/ios/entitlements via Admin SDK). These client writes are
-// demo-mode only until the cutover rules lockdown (see plan Task 12).
-// Update subscription in Firestore
-export async function updateFirebaseSubscription(
-  email: string,
-  type: "monthly" | "yearly" | "yearlyOffer" | "weekly" | "individual_yearly" | "family_yearly",
-  active: boolean,
-  renewalDate: Date | null
-): Promise<void> {
-  if (!isFirebaseConfigured() || !db) {
-    console.log("Firebase not configured, skipping subscription update");
-    return;
-  }
-
-  try {
-    const docId = currentUserDocId(email);
-    const userRef = doc(db, "users", docId);
-
-    const updates: any = {};
-    updates[`subscriptions.${type}.active`] = active;
-    updates[`subscriptions.${type}.renewalDate`] = renewalDate;
-
-    await updateDoc(userRef, updates);
-    console.log(`✅ Subscription ${type} updated successfully`);
-  } catch (error) {
-    console.error("❌ Failed to update subscription:", error);
-  }
-}
-
 
 // Apply promo code — server-side since the rules lockdown. The route
 // (app/api/promo) validates against the promoCodes collection (isActive,
@@ -253,39 +224,14 @@ export async function syncSubscriptionFromFirebase(
   };
 }
 
-// Save subscription to both Firebase and localStorage
+// Save subscription locally for demo checkout (production subscriptions are
+// server-written by the Stripe webhook and /api/ios/entitlements via Admin SDK).
 export async function saveSubscriptionToFirebase(
-  email: string,
+  _email: string,
   profileId: number,
   subscription: UserSubscription
 ): Promise<void> {
-  // Save to localStorage immediately
   if (typeof window !== "undefined") {
     localStorage.setItem(`subscription_${profileId}`, JSON.stringify(subscription));
-  }
-
-  // Sync to Firebase if configured
-  if (isFirebaseConfigured() && db && subscription.status === "active") {
-    try {
-      const planFieldByPlanId: Record<string, string> = {
-        family_yearly: "family_yearly",
-        individual_yearly: "individual_yearly",
-        weekly: "weekly",
-      };
-      const type = planFieldByPlanId[subscription.planId];
-      if (!type) {
-        // Unknown planId (e.g. stale localStorage) — never invent a
-        // legacy field, just keep the local mirror.
-        console.warn("Skipping Firebase mirror for unknown planId:", subscription.planId);
-      } else {
-        const renewalDate = subscription.currentPeriodEnd
-          ? new Date(subscription.currentPeriodEnd)
-          : null;
-
-        await updateFirebaseSubscription(email, type as any, true, renewalDate);
-      }
-    } catch (error) {
-      console.warn("Failed to sync to Firebase, saved locally only:", error);
-    }
   }
 }
