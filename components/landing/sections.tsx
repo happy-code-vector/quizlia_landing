@@ -296,7 +296,7 @@ const faqs = [
   {
     question: "Is QuizliAI free?",
     answer:
-      "You can download QuizliAI and start for free. For unlimited notes and study materials, upgrade to a premium plan at any time.",
+      "Your first study set is free. A plan lets you make more: up to 5 study sets a day on Weekly and Individual, or 15 a day on Family.",
   },
 ]
 
