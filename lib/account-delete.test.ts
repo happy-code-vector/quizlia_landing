@@ -81,7 +81,7 @@ test("deleteAccountFailure maps codes to W-7.7 wording", () => {
   assert.equal(deleteAccountFailure("auth/wrong-password")?.field, "password");
   assert.equal(deleteAccountFailure("auth/invalid-credential")?.field, "password");
   assert.match(deleteAccountFailure("auth/network-request-failed")!.message, /can't be reached/);
-  assert.match(deleteAccountFailure(undefined)!.message, /hello@quizliai\.com/);
+  assert.match(deleteAccountFailure(undefined)!.message, /hello@gradebestie\.com/);
   for (const code of ["auth/wrong-password", "auth/user-mismatch", "permission-denied", "x"]) {
     assert.doesNotMatch(deleteAccountFailure(code)!.message, /invalid|\bvalid|please|sorry|oops|required/i);
   }

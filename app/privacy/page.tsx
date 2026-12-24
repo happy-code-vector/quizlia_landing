@@ -2,9 +2,11 @@ import type { Metadata } from "next"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { DesktopQrRail } from "@/components/app-qr"
+import { SUPPORT_EMAIL } from "@/lib/support"
 
 const URL = "https://www.quizliai.com/privacy"
-const CONTACT_EMAIL = "ahmad@foodpic.app"
+const CONTACT_EMAIL = SUPPORT_EMAIL
+// Rename to GradeBestie: set this to the day the new name goes live.
 const EFFECTIVE_DATE = "December 6, 2026"
 // COPPA (16 CFR 312.4(d)(1)) requires the operator's mailing address and
 // phone number in this notice. AR fills these in before this page merges;
