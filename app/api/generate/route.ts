@@ -62,6 +62,7 @@ async function checkQuota(
 export async function POST(request: NextRequest) {
   const requestStartedAt = Date.now();
   let hold: Hold | null = null; // reserve against the daily total for free use
+  let refund: (() => Promise<void>) | null = null; // set once a unit is charged
   try {
     // Authenticate upfront so unauthenticated callers cannot trigger cache lookups,
     // paid Supadata/TranscriptAPI calls, web fetches, or model calls.
@@ -225,6 +226,7 @@ export async function POST(request: NextRequest) {
     const refundIfCharged = async () => {
       if (quota.charged) await refundAccountGeneration(caller.uid, quota.plan);
     };
+    refund = refundIfCharged;
 
     // Margin floor (items 22-24), account path: enforce only when the
     // subscription mirror carries a purchase id (item 28); always record.
@@ -384,6 +386,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, data: parsed });
   } catch (error) {
     console.error("API error:", error);
+    // A model call that throws (timeout, lost connection) gives no note, so
+    // the unit goes back. The reserve stays: the cost is unknown.
+    try {
+      await refund?.();
+    } catch (refundError) {
+      console.error("account meter refund failed:", refundError);
+    }
     return NextResponse.json(
       {
         success: false,

@@ -13,6 +13,7 @@ import { canDeviceGenerate, meterDeviceGeneration, refundDeviceGeneration } from
 import { getTranscript, youtubeVideoId } from "@/lib/transcript";
 import { timingLog } from "@/lib/timing";
 import { clientAddress } from "@/lib/client-address";
+import { readVideoAnswer, saveVideoAnswer } from "@/lib/video-answers";
 import { holdFreeSpend, LOOKUP_MICRO_USD } from "@/lib/free-ceiling";
 import { microUsdFor } from "@/lib/request-limits";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
@@ -30,9 +31,9 @@ export const maxDuration = 60;
 //
 // Metering: this is the user's free note (PRD section 8). It is charged only
 // after a transcript is found. Signed-out devices (X-Device-ID, lib/caller)
-// meter at the same checkpoint via lib/devices; for them only, a setId that
-// this route builds from the video ID keeps a retry of the same video on the
-// same day from charging twice. Accounts are charged for every study set.
+// meter at the same checkpoint via lib/devices. Every study set is charged. A
+// finished one is kept for 24 hours (lib/video-answers), so the same caller's
+// retry gets it back without a second charge.
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const MODEL = "claude-haiku-5-5";
 const MAX_TRANSCRIPT_CHARS = 120_000;
@@ -185,10 +186,21 @@ export async function POST(request: NextRequest) {
   const videoId = youtubeVideoId(body.url || "");
   if (!videoId) return error(422, "bad_link", "That doesn't look like a YouTube link.");
 
+  const goal = String(body.goal || "").slice(0, 80);
+  const audience = body.audience === "parent" ? "parent" : "student";
+
+  // A retry of a finished note gets the saved answer: no count, lookup or call.
+  const asked = { caller: caller ? `uid:${caller.uid}` : `device:${device!.deviceId}`, videoId, goal, audience };
+  const saved = await readVideoAnswer(asked);
+  if (saved) {
+    timingLog("generation", { source: "youtube", route: "study-from-video", ok: 1, cache: 1, totalMs: Date.now() - startedAt });
+    return NextResponse.json(saved);
+  }
+
   // Pre-flight quota check BEFORE paid Supadata/TranscriptAPI calls so
   // exhausted free/daily callers return 429 without burning transcript credits.
   const preQuota = device
-    ? await canDeviceGenerate(device.deviceId, devicePlan(device.entitlement), `video-${videoId}`)
+    ? await canDeviceGenerate(device.deviceId, devicePlan(device.entitlement))
     : await canGenerate(accountToken, caller!.uid);
   if (!preQuota.ok) return error(preQuota.status, "quota", preQuota.message);
 
@@ -220,11 +232,11 @@ export async function POST(request: NextRequest) {
   if (!reserved.ok) return error(reserved.status, reserved.code, reserved.message);
   const hold = reserved.hold;
 
-  const serve = async (): Promise<Response> => {
   let refundMetered: (() => Promise<void>) | null = null;
+  const serve = async (): Promise<Response> => {
   if (device) {
     const plan = devicePlan(device.entitlement);
-    const meter = await meterDeviceGeneration(device.deviceId, plan, `video-${videoId}`);
+    const meter = await meterDeviceGeneration(device.deviceId, plan);
     if (!meter.ok) return error(meter.status, "quota", meter.message);
     refundMetered = () => refundDeviceGeneration(device!.deviceId, plan);
   } else if (caller) {
@@ -236,11 +248,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const prompt = buildPrompt(
-    transcript.text.slice(0, MAX_TRANSCRIPT_CHARS),
-    (body.goal || "").slice(0, 80),
-    body.audience === "parent" ? "parent" : "student"
-  );
+  const prompt = buildPrompt(transcript.text.slice(0, MAX_TRANSCRIPT_CHARS), goal, audience);
 
   // Margin floor (items 22-24) — this route's model is Haiku. Enforce on
   // the purchase key (device entitlement or mirrored account); record all
@@ -308,17 +316,31 @@ export async function POST(request: NextRequest) {
 
   // Item 5: the app saves sourceText locally (never Firestore-synced —
   // the 1 MiB doc limit, item 17) and uses it as the tutor's source_text.
-  return NextResponse.json({
+  const answer = {
     videoId,
     transcriptSource: transcript.source,
     sourceText: transcript.text,
     sourceKind: "transcript",
     ...result,
-  });
+  };
+  // Saved before the reply, so it is there also when the client has left.
+  await saveVideoAnswer(asked, answer);
+  return NextResponse.json(answer);
   };
 
   try {
     return await serve();
+  } catch (err) {
+    // A model call that throws (timeout, lost connection) gives no note, so
+    // the unit goes back. The reserve stays: the cost is unknown.
+    console.error("study-from-video:", err);
+    try {
+      // Read through a cast: TypeScript does not see the write inside serve().
+      await (refundMetered as (() => Promise<void>) | null)?.();
+    } catch (refundError) {
+      console.error("meter refund failed:", refundError);
+    }
+    return error(502, "model_failed", "We couldn't build your notes this time. Please try again.");
   } finally {
     await hold.settle();
   }

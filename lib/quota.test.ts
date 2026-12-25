@@ -28,19 +28,11 @@ test("quota pre-flight: free caller with freeUsed=true is rejected before paid u
   if (!res.ok) assert.equal(res.status, 429);
 });
 
-test("quota pre-flight: same-day setId retry stays free even at free/daily limit", () => {
-  assert.deepEqual(
-    evaluateGenerationAllowance({ freeUsed: true, date: today(), used: 1, recentSets: ["set-1"] }, "free", false, "set-1"),
-    { ok: true }
-  );
-  assert.deepEqual(
-    evaluateGenerationAllowance(
-      { date: today(), used: GENERATION_LIMITS.individual, recentSets: ["set-2"] },
-      "individual",
-      false,
-      "set-2"
-    ),
-    { ok: true }
+test("quota pre-flight: a repeated request is not free at the free or daily limit", () => {
+  assert.equal(evaluateGenerationAllowance({ freeUsed: true, date: today(), used: 1 }, "free", false).ok, false);
+  assert.equal(
+    evaluateGenerationAllowance({ date: today(), used: GENERATION_LIMITS.individual }, "individual", false).ok,
+    false
   );
 });
 

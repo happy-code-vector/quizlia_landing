@@ -20,7 +20,6 @@ export interface DeviceDoc {
   freeUsed?: boolean;
   used?: number;
   date?: string;
-  recentSets?: string[];
   chatUsed?: number;
   chatDate?: string;
   chatTotal?: number;
@@ -95,29 +94,18 @@ async function meterDevice(
  */
 export async function canDeviceGenerate(
   deviceId: string,
-  plan: PlanKind,
-  setId?: string
+  plan: PlanKind
 ): Promise<QuotaResult> {
   const doc = await readDevice(deviceId);
-  return evaluateGenerationAllowance(doc, plan, false, setId);
+  return evaluateGenerationAllowance(doc, plan, false);
 }
 
-/** Mirrors meterGeneration() from lib/quota.ts for device callers.
- *  `setId` dedupes retries. Pass only an ID that the server built from the
- *  content; a client-chosen ID would make any request free — a
- *  paid device retrying a failed video generation burns one unit, not one
- *  per attempt. */
+/** Mirrors meterGeneration() from lib/quota.ts for device callers. Every
+ *  call is counted; a failed one is given back by refundDeviceGeneration. */
 export async function meterDeviceGeneration(
   deviceId: string,
-  plan: PlanKind,
-  setId?: string
+  plan: PlanKind
 ): Promise<QuotaResult> {
-  const doc = await readDevice(deviceId);
-
-  if (setId && doc.date === today() && (doc.recentSets ?? []).includes(setId)) {
-    return { ok: true };
-  }
-
   return meterDevice(deviceId, (d) => {
     const date = today();
     const sameDay = d.date === date;
@@ -126,7 +114,7 @@ export async function meterDeviceGeneration(
         return { patch: {}, result: { ok: false, status: 429, message: "Your free note has been used. Upgrade to keep generating." } };
       }
       return {
-        patch: { date, used: (sameDay ? d.used ?? 0 : 0) + 1, freeUsed: true, ...(setId && { recentSets: [setId] }) },
+        patch: { date, used: (sameDay ? d.used ?? 0 : 0) + 1, freeUsed: true },
         result: { ok: true },
       };
     }
@@ -136,7 +124,7 @@ export async function meterDeviceGeneration(
       return { patch: {}, result: { ok: false, status: 429, message: `Daily limit reached (${limit} generations per day). Resets at midnight UTC.` } };
     }
     return {
-      patch: { date, used: used + 1, ...(setId && { recentSets: [...(sameDay ? d.recentSets ?? [] : []), setId].slice(-10) }) },
+      patch: { date, used: used + 1 },
       result: { ok: true },
     };
   });

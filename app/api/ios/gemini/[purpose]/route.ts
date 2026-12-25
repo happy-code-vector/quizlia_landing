@@ -308,8 +308,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   const hold = reserved.hold;
   let streaming = false; // the stream settles its own reserve
 
-  const serve = async (): Promise<Response> => {
   let refundMetered: (() => Promise<void>) | null = null;
+  const serve = async (): Promise<Response> => {
   if (device) {
     const plan = devicePlan(device.entitlement);
     const meter = purpose === "generation"
@@ -479,7 +479,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
                 estimated: false,
               });
             }
-            void refundMetered?.();
+            await refundMetered?.();
             try {
               controller.enqueue(encoder.encode(JSON.stringify({ part: "error", message: "Generation failed" }) + "\n"));
             } catch {}
@@ -675,6 +675,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
 
   try {
     return await serve();
+  } catch (error) {
+    // A model call that throws (timeout, lost connection) gives nothing, so
+    // the unit goes back. The reserve stays: the cost is unknown.
+    console.error("iOS proxy error:", error);
+    // Read through a cast: TypeScript does not see the write inside serve().
+    await (refundMetered as (() => Promise<void>) | null)?.();
+    return NextResponse.json({ error: { code: 500, message: "Proxy failure" } }, { status: 500 });
   } finally {
     if (!streaming) await hold.settle();
   }

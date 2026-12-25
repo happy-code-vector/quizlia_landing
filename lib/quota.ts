@@ -124,7 +124,6 @@ interface QuotaDoc {
   chatUsed?: number;
   chatTotal?: number;
   freeUsed?: boolean;
-  recentSets?: string[];
   updateTime?: string;
 }
 
@@ -154,9 +153,6 @@ function parseDoc(fields: Record<string, any> | undefined, updateTime?: string):
   if (fields.chatUsed?.integerValue) out.chatUsed = parseInt(fields.chatUsed.integerValue, 10);
   if (fields.chatTotal?.integerValue) out.chatTotal = parseInt(fields.chatTotal.integerValue, 10);
   if (typeof fields.freeUsed?.booleanValue === "boolean") out.freeUsed = fields.freeUsed.booleanValue;
-  if (fields.recentSets?.arrayValue?.values) {
-    out.recentSets = fields.recentSets.arrayValue.values.map((v: any) => v.stringValue);
-  }
   return out;
 }
 
@@ -259,18 +255,13 @@ function meterResult(
  * guard before paid transcript, duration, or web-fetch calls.
  */
 export function evaluateGenerationAllowance(
-  quota: { date?: string; used?: number; freeUsed?: boolean; recentSets?: string[] },
+  quota: { date?: string; used?: number; freeUsed?: boolean },
   plan: PlanKind,
-  admin: boolean,
-  setId?: string
+  admin: boolean
 ): QuotaResult {
   if (admin) return { ok: true };
 
   const isToday = quota.date === today();
-  if (setId && isToday && (quota.recentSets ?? []).includes(setId)) {
-    return { ok: true };
-  }
-
   if (plan === "free") {
     if (quota.freeUsed) {
       return { ok: false, status: 429, message: FREE_NOTE_USED };
