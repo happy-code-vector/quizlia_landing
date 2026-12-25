@@ -96,6 +96,8 @@ test("a free generation holds characters / 4 and FREE_OUTPUT_TOKENS", () => {
   const old = { contents: [{ parts: [{ file_data: { file_uri: "https://youtu.be/abc" } }] }] };
   const held = worstCaseMicroUsd("generation", old, TYPICAL_TRANSCRIPT_CHARS);
   assert.ok(held > 200_000 * 0.25 + 8_192 * 1.5 && held < 200_100 * 0.25 + 8_192 * 1.5, `${held}`);
+  // Chat keeps the one-hour figure.
+  assert.ok(worstCaseMicroUsd("chat", old, 0) >= 400_000 * 0.25);
 });
 
 test("a file with no type, or an image or PDF, is under the file limit; others under the text limit", () => {

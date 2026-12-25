@@ -174,12 +174,12 @@ export function worstCaseMicroUsd(purpose: string, body: any, sourceChars: numbe
   if (shape === "proxy") {
     const { text, files, inline, uris, videos } = measureContents(Array.isArray(body?.contents) ? body.contents : []);
     const cap = safeGenerationConfig(purpose, body?.generationConfig).maxOutputTokens as number;
-    const reading = uris * FILE_URI_TOKENS + videos * TYPICAL_VIDEO_TOKENS;
     if (purpose === "generation") {
+      const reading = uris * FILE_URI_TOKENS + videos * TYPICAL_VIDEO_TOKENS;
       const input = charTokens(text) + inline.reduce((sum, f) => sum + inlineTokens(f.mimeType, f.data), 0) + reading;
       return microUsdFor(input, Math.min(cap, FREE_OUTPUT_TOKENS));
     }
-    const input = text + files.reduce((sum, n) => sum + fileTokens(n), 0) + reading;
+    const input = text + files.reduce((sum, n) => sum + fileTokens(n), 0) + (uris + videos) * FILE_URI_TOKENS;
     return microUsdFor(input, Math.min(cap, RESERVE_OUTPUT_TOKENS));
   }
   // A streamed study pack is three model calls.
