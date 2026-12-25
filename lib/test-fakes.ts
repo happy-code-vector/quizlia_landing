@@ -26,8 +26,15 @@ export const counts = { ceiling: 0 };
 export const logs: string[] = [];
 
 // Firestore refuses undefined values and arrays inside arrays.
+function isPlainObject(v: unknown): v is Record<string, any> {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && !("__fvInc" in (v as any));
+}
+function isFvInc(v: unknown): v is { __fvInc: number } {
+  return Boolean(v) && typeof v === "object" && "__fvInc" in (v as any);
+}
 function assertStorable(value: unknown, inArray = false): void {
   if (value === undefined) throw new Error("Firestore cannot store undefined");
+  if (isFvInc(value)) return;
   if (Array.isArray(value)) {
     if (inArray) throw new Error("Firestore cannot store nested arrays");
     value.forEach((v) => assertStorable(v, true));
@@ -35,10 +42,26 @@ function assertStorable(value: unknown, inArray = false): void {
     Object.values(value).forEach((v) => assertStorable(v));
   }
 }
+function mergeValues(base: any, patch: any): any {
+  const out = isPlainObject(base) ? structuredClone(base) : {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (isFvInc(v)) {
+      out[k] = (Number(out[k]) || 0) + v.__fvInc;
+    } else if (isPlainObject(v)) {
+      out[k] = isPlainObject(out[k]) ? mergeValues(out[k], v) : mergeValues({}, v);
+    } else {
+      out[k] = structuredClone(v);
+    }
+  }
+  return out;
+}
 
 function write(path: string, data: any, merge = false) {
   assertStorable(data);
-  docs.set(path, structuredClone(merge ? { ...(docs.get(path) ?? {}), ...data } : data));
+  if (path.startsWith("freeSpend/") && isFvInc(data?.microUsd) && data?.updatedAt) {
+    counts.ceiling++;
+  }
+  docs.set(path, merge ? mergeValues(docs.get(path) ?? {}, data) : mergeValues({}, data));
   versions.set(path, (versions.get(path) ?? 0) + 1);
 }
 function check(path: string) {
@@ -51,6 +74,15 @@ function ref(path: string): any {
       check(path);
       const data = docs.get(path);
       return { exists: data !== undefined, data: () => (data === undefined ? undefined : structuredClone(data)) };
+    },
+    create: async (data: any) => {
+      check(path);
+      if (docs.has(path)) {
+        const err = new Error(`Document already exists: ${path}`) as Error & { code?: number };
+        err.code = 6;
+        throw err;
+      }
+      write(path, data, false);
     },
     set: async (data: any, options?: { merge?: boolean }) => (check(path), write(path, data, options?.merge)),
     update: async (data: any) => (check(path), write(path, data, true)),
@@ -84,7 +116,6 @@ const db = {
     return { update: (r: any, data: any) => writes.push(r.update(data)), commit: () => Promise.all(writes) };
   },
   runTransaction<T>(body: (tx: any) => Promise<T>): Promise<T> {
-    let counted = false;
     // One at a time, as a transaction with retries behaves.
     const run = queue.then(async () => {
       const writes: (() => void)[] = [];
@@ -92,10 +123,6 @@ const db = {
         get: (r: any) => {
           // Real transactions refuse a read after a write.
           if (writes.length) throw new Error("transaction read after write");
-          if (!counted && r.path.startsWith("freeSpend/")) {
-            counted = true;
-            counts.ceiling++;
-          }
           return r.get();
         },
         set: (r: any, data: any, options?: { merge?: boolean }) => {
@@ -115,7 +142,10 @@ const db = {
 const load = createRequire(__filename);
 for (const [name, exports] of Object.entries({
   "firebase-admin/app": { getApps: () => [{ name: "[DEFAULT]" }] },
-  "firebase-admin/firestore": { getFirestore: () => db, FieldValue: { delete: () => null } },
+  "firebase-admin/firestore": {
+    getFirestore: () => db,
+    FieldValue: { delete: () => null, increment: (n: number) => ({ __fvInc: n }) },
+  },
   "firebase-admin/app-check": { getAppCheck: () => ({ verifyToken: async () => ({}) }) },
   "firebase-admin/auth": { getAuth: () => ({}) },
 })) {
@@ -198,9 +228,16 @@ export function reset() {
   down.collections.clear();
   counts.ceiling = 0;
   logs.length = 0;
+  delete process.env.AI_GENERATION_ENABLED;
+  delete process.env.PAID_BUDGET_SHADOW;
   Object.assign(TOKENS, { in: 1_000, out: 500 });
   down.queries = false;
   Object.assign(fake, { model: "ok", modelCalls: 0, lookups: 0, delayMs: 0, transcriptChars: 1_000, noCaptions: () => false });
+  for (const [id, mod] of Object.entries(load.cache)) {
+    if (id.endsWith("free-ceiling.ts") && typeof (mod as any)?.exports?.clearSaltCache === "function") {
+      (mod as any).exports.clearSaltCache();
+    }
+  }
 }
 
 function answer(host: string): Response {

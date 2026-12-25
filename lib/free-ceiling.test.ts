@@ -2,7 +2,7 @@
 // The store is in memory; no Firestore.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { holdFreeSpend, spentMicroUsd, refusedUpstream, type CeilingStore } from "./free-ceiling";
+import { holdFreeSpend, spentMicroUsd, refusedUpstream, MAX_CEILING_CENTS, type CeilingStore } from "./free-ceiling";
 
 const CENT = 10_000; // micro-dollars
 const LIMIT = 500 * CENT;
@@ -106,4 +106,33 @@ test("a streamed pack that ends on an HTTP error reply is not billed for that ca
   assert.equal(refusedUpstream(new Error("haiku 503")), true);
   assert.equal(refusedUpstream(new Error("The operation was aborted due to timeout")), false);
   assert.equal(refusedUpstream(new TypeError("fetch failed")), false);
+});
+
+test("FREE_DAILY_CEILING_CENTS clamps to MAX_CEILING_CENTS", async () => {
+  process.env.FREE_DAILY_CEILING_CENTS = "999999";
+  try {
+    const { store } = memoryStore(MAX_CEILING_CENTS * CENT);
+    const blocked = await holdFreeSpend(false, 1, "192.0.2.1", store, AT);
+    assert.equal(blocked.ok, false);
+    assert.equal((blocked as any).status, 429);
+    const { store: under } = memoryStore(MAX_CEILING_CENTS * CENT - 1);
+    assert.equal((await holdFreeSpend(false, 1, "192.0.2.1", under, AT)).ok, true);
+  } finally {
+    delete process.env.FREE_DAILY_CEILING_CENTS;
+  }
+});
+
+test("AI_GENERATION_ENABLED=false stops both free and exempt callers with 503", async () => {
+  process.env.AI_GENERATION_ENABLED = "false";
+  try {
+    const { store } = memoryStore();
+    for (const exempt of [false, true]) {
+      const r = await holdFreeSpend(exempt, CENT, "192.0.2.1", store, AT);
+      assert.equal(r.ok, false);
+      assert.equal((r as any).status, 503);
+      assert.equal((r as any).code, "budget_reached");
+    }
+  } finally {
+    delete process.env.AI_GENERATION_ENABLED;
+  }
 });
