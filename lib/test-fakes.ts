@@ -19,7 +19,7 @@ delete process.env.APP_CHECK_ENFORCE;
 
 export const docs = new Map<string, any>();
 const versions = new Map<string, number>();
-export const down = { collections: new Set<string>() };
+export const down = { collections: new Set<string>(), queries: false };
 /** Transactions that read the daily free total. */
 export const counts = { ceiling: 0 };
 /** Every line the server code logged. */
@@ -59,8 +59,30 @@ function ref(path: string): any {
   };
 }
 let queue: Promise<unknown> = Promise.resolve();
+// Only the two operators the server code uses.
+function query(name: string, field: string, op: string, value: any, max = Infinity): any {
+  return {
+    limit: (n: number) => query(name, field, op, value, n),
+    get: async () => {
+      if (down.queries) throw new Error("fake query failed");
+      const found = [...docs]
+        .filter(([path, data]) => path.startsWith(`${name}/`) && path.split("/").length === 2 &&
+          (op === "<" ? data[field] < value : data[field] === value))
+        .slice(0, max)
+        .map(([path, data]) => ({ ref: ref(path), data: () => structuredClone(data) }));
+      return { docs: found };
+    },
+  };
+}
 const db = {
-  collection: (name: string) => ({ doc: (id: string) => ref(`${name}/${id}`) }),
+  collection: (name: string) => ({
+    doc: (id: string) => ref(`${name}/${id}`),
+    where: (field: string, op: string, value: unknown) => query(name, field, op, value),
+  }),
+  batch: () => {
+    const writes: Promise<unknown>[] = [];
+    return { update: (r: any, data: any) => writes.push(r.update(data)), commit: () => Promise.all(writes) };
+  },
   runTransaction<T>(body: (tx: any) => Promise<T>): Promise<T> {
     let counted = false;
     // One at a time, as a transaction with retries behaves.
@@ -93,7 +115,7 @@ const db = {
 const load = createRequire(__filename);
 for (const [name, exports] of Object.entries({
   "firebase-admin/app": { getApps: () => [{ name: "[DEFAULT]" }] },
-  "firebase-admin/firestore": { getFirestore: () => db },
+  "firebase-admin/firestore": { getFirestore: () => db, FieldValue: { delete: () => null } },
   "firebase-admin/app-check": { getAppCheck: () => ({ verifyToken: async () => ({}) }) },
   "firebase-admin/auth": { getAuth: () => ({}) },
 })) {
@@ -163,6 +185,9 @@ export const fake = {
   model: "ok" as Mode,
   modelCalls: 0,
   lookups: 0,
+  /** Wait of each model and transcript answer, so that parallel requests overlap. */
+  delayMs: 0,
+  transcriptChars: 1_000,
   /** Video ids that have no captions. */
   noCaptions: (_videoId: string) => false,
 };
@@ -174,7 +199,8 @@ export function reset() {
   counts.ceiling = 0;
   logs.length = 0;
   Object.assign(TOKENS, { in: 1_000, out: 500 });
-  Object.assign(fake, { model: "ok", modelCalls: 0, lookups: 0, noCaptions: () => false });
+  down.queries = false;
+  Object.assign(fake, { model: "ok", modelCalls: 0, lookups: 0, delayMs: 0, transcriptChars: 1_000, noCaptions: () => false });
 }
 
 function answer(host: string): Response {
@@ -192,6 +218,9 @@ function answer(host: string): Response {
 
 globalThis.fetch = (async (input: any, init?: RequestInit) => {
   const url = new URL(String(input));
+  if (fake.delayMs && /googleapis\.com|anthropic|supadata/.test(url.hostname) && !/firestore|www\./.test(url.hostname)) {
+    await new Promise((done) => setTimeout(done, fake.delayMs));
+  }
   switch (url.hostname) {
     case "firestore.googleapis.com":
       return firestoreRest(url, init);
@@ -206,7 +235,7 @@ globalThis.fetch = (async (input: any, init?: RequestInit) => {
       const videoId = url.searchParams.get("videoId")!;
       return fake.noCaptions(videoId)
         ? new Response("{}", { status: 206 })
-        : Response.json({ content: `words from video ${videoId}. `.repeat(40) });
+        : Response.json({ content: `words from video ${videoId}. `.repeat(2_000).slice(0, fake.transcriptChars) });
     }
     default:
       throw new Error(`no fake for ${url.hostname}`);

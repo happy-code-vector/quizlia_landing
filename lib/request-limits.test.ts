@@ -2,7 +2,7 @@
 // The "normal" cases are the largest shapes the live clients send.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sizeProblem, safeGenerationConfig, worstCaseMicroUsd, requestShape } from "./request-limits";
+import { sizeProblem, safeGenerationConfig, worstCaseMicroUsd, requestShape, TYPICAL_TRANSCRIPT_CHARS } from "./request-limits";
 
 const a = (n: number) => "a".repeat(n);
 const turn = (text: string) => ({ role: "user", parts: [{ text }] });
@@ -49,12 +49,12 @@ test("generationConfig keeps only known fields, one candidate and a ceiling", ()
   assert.deepEqual(safeGenerationConfig("onboarding", { maxOutputTokens: -5 }), { maxOutputTokens: 8192 });
 });
 
-test("the reserve holds RESERVE_OUTPUT_TOKENS of output for each model call", () => {
+test("the reserve holds output for each model call", () => {
   const out = (tokens: number) => Math.round(tokens * 1.5);
-  assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x" }, 1) >= out(16384));
-  assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x" }, 1) < out(16385));
-  assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x", stream: true }, 1) >= out(3 * 16384));
-  assert.ok(worstCaseMicroUsd("generation", { contents: [turn("x")] }, 0) >= out(16384));
+  assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x" }, 1) >= out(8192));
+  assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x" }, 1) < out(8193));
+  assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x", stream: true }, 1) >= out(3 * 8192));
+  assert.ok(worstCaseMicroUsd("generation", { contents: [turn("x")] }, 0) >= out(8192));
   assert.ok(worstCaseMicroUsd("chat", { contents: [turn("x")] }, 0) >= out(8192));
   assert.ok(worstCaseMicroUsd("chat", { question: "q", context: "c" }, 0) >= out(2048));
   assert.ok(worstCaseMicroUsd("chat", { question: "q", context: "c" }, 0) < out(8192));
@@ -70,16 +70,41 @@ test("the settings each app build sends pass unchanged", () => {
 test("the reserve follows the branch that the route runs", () => {
   const mixed = { type: "study_pack", content: "x", question: "q", source_text: "s" };
   assert.equal(requestShape("generation", mixed), "generate");
-  assert.ok(worstCaseMicroUsd("generation", mixed, 1) >= Math.round(16384 * 1.5));
+  assert.ok(worstCaseMicroUsd("generation", mixed, 1) >= Math.round(8192 * 1.5));
   assert.equal(requestShape("chat", mixed), "tutor");
   assert.equal(requestShape("generation", { type: "study_pack", content: "x", contents: [] }), "proxy");
   assert.equal(requestShape("chat", { type: "study_pack", content: "x" }), "proxy");
   assert.equal(requestShape("chat", { question: "q", context: "c" }), "chat");
   // Only a study pack streams; another type with stream set is one full call.
   const video = { type: "note", content: "x", mimeType: "video/youtube", stream: true };
-  assert.ok(worstCaseMicroUsd("generation", video, 1) >= Math.round(16384 * 1.5));
+  assert.ok(worstCaseMicroUsd("generation", video, 1) >= Math.round(8192 * 1.5));
 });
 
 test("a long source_kind, which reaches the tutor prompt, is refused", () => {
   assert.equal(typeof sizeProblem("chat", { question: "q", source_text: "s", source_kind: a(101) }), "string");
+});
+
+test("a free generation holds characters / 4 and FREE_OUTPUT_TOKENS", () => {
+  const typed = { type: "study_pack", content: "x".repeat(250_000) };
+  assert.equal(worstCaseMicroUsd("generation", typed, 250_000), 62_500 * 0.25 + 8_192 * 1.5);
+  const pdf = { type: "study_pack", content: "Analyze this PDF document", mimeType: "application/pdf", fileData: "A".repeat(5_500_000) };
+  assert.equal(worstCaseMicroUsd("generation", pdf, 25), 23_910);
+  const video = { type: "study_pack", content: "https://youtu.be/abc", mimeType: "video/youtube" };
+  assert.equal(worstCaseMicroUsd("generation", video, TYPICAL_TRANSCRIPT_CHARS), 14_163);
+  assert.equal(worstCaseMicroUsd("generation", { ...video, stream: true }, TYPICAL_TRANSCRIPT_CHARS), 3 * 14_163);
+  // An old build sends the address, and the model reads 30 assumed minutes.
+  const old = { contents: [{ parts: [{ file_data: { file_uri: "https://youtu.be/abc" } }] }] };
+  const held = worstCaseMicroUsd("generation", old, TYPICAL_TRANSCRIPT_CHARS);
+  assert.ok(held > 200_000 * 0.25 + 8_192 * 1.5 && held < 200_100 * 0.25 + 8_192 * 1.5, `${held}`);
+});
+
+test("a file with no type, or an image or PDF, is under the file limit; others under the text limit", () => {
+  const fileData = "A".repeat(400_000);
+  const body = (mimeType?: string) => ({ type: "study_pack", content: "x", mimeType, fileData });
+  for (const ok of [undefined, "", "application/pdf", "image/jpeg", "IMAGE/PNG"]) {
+    assert.equal(sizeProblem("generation", body(ok)), null, `${ok}`);
+  }
+  for (const no of ["text/csv", "application/json", "application/octet-stream", "audio/mpeg", "video/mp4"]) {
+    assert.ok(sizeProblem("generation", body(no)), no);
+  }
 });

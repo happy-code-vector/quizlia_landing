@@ -6,7 +6,7 @@
 //     (the apps cap scans at 5,500,000 base64 characters, Netlify at ~6 MB).
 //   chat: the apps send up to 200,000 characters of source text.
 //   maxOutputTokens 65,536: the apps ask for this for PDF and video.
-import { MODEL_PRICES, RESERVE_OUTPUT_TOKENS } from "@/lib/budget";
+import { MODEL_PRICES, RESERVE_OUTPUT_TOKENS, type MeteredModel } from "@/lib/budget";
 import { fileDataEstimateTokens } from "@/lib/file-estimate";
 
 const MAX_TEXT = 250_000;
@@ -22,6 +22,18 @@ const CONFIG_FIELDS = ["temperature", "topP", "topK", "responseMimeType", "stopS
  *  one hour of low-resolution video. */
 const FILE_URI_TOKENS = 400_000;
 
+/** Output held for each model call of a free generation. The correction after
+ *  the call records the real cost when it is higher. */
+export const FREE_OUTPUT_TOKENS = 8_192;
+
+/** The video length assumed before the lookup says more: 30 minutes, set high
+ *  for a study video on purpose. It is a choice, not a measurement. Speech is
+ *  about 1,000 characters a minute; a model that reads the video itself takes
+ *  half of the one-hour figure above. */
+const TYPICAL_VIDEO_MINUTES = 30;
+export const TYPICAL_TRANSCRIPT_CHARS = TYPICAL_VIDEO_MINUTES * 1_000;
+const TYPICAL_VIDEO_TOKENS = FILE_URI_TOKENS / 2;
+
 const TEXT_TOO_LONG = "This text is too long. Use a shorter part of it.";
 const FILE_TOO_LARGE = "This file is too large. Try fewer pages or a smaller file.";
 
@@ -30,23 +42,32 @@ function measureContents(contents: unknown[]) {
   const files: number[] = [];
   const inline: { mimeType: unknown; data: unknown }[] = [];
   let uris = 0;
+  let videos = 0; // addresses of YouTube videos
   const text = JSON.stringify(contents, (key, value) => {
     if ((key === "inlineData" || key === "inline_data") && value) {
       files.push(String(value.data ?? "").length);
       inline.push({ mimeType: value.mimeType ?? value.mime_type, data: value.data });
       return undefined;
     }
-    if ((key === "fileData" || key === "file_data") && value) uris += 1;
+    if ((key === "fileData" || key === "file_data") && value) {
+      if (/youtu\.be|youtube\.com/i.test(String(value.fileUri ?? value.file_uri ?? ""))) videos += 1;
+      else uris += 1;
+    }
     return value;
   }).length;
-  return { text, files, uris, textBytes: textFileBytes(inline) };
+  return { text, files, inline, uris, videos, textBytes: textFileBytes(inline) };
 }
 
-/** The decoded size of the inline text/* files. The model reads them as text,
- *  so the text limit applies to them, not the file limit. */
+/** The model reads an image or a PDF as pages, and any other file as text. A
+ *  file with no type is a PDF, as in lib/generate-core. */
+const readAsText = (mimeType: unknown) =>
+  !/^\s*($|image\/|application\/pdf)/i.test(String(mimeType ?? ""));
+
+/** The decoded size of the inline files the model reads as text. The text
+ *  limit applies to them, not the file limit. */
 function textFileBytes(files: { mimeType: unknown; data: unknown }[]): number {
   return files
-    .filter((f) => /^\s*text\//i.test(String(f.mimeType ?? "")))
+    .filter((f) => readAsText(f.mimeType))
     .reduce((sum, f) => sum + Buffer.byteLength(String(f.data ?? ""), "base64"), 0);
 }
 
@@ -113,10 +134,35 @@ export function microUsdFor(inTokens: number, outTokens: number): number {
 
 export const fileTokens = (base64Length: number) => (base64Length ? fileDataEstimateTokens(base64Length) : 0);
 
-/** The reserve for one iOS proxy request. Input is counted in full; output as
- *  RESERVE_OUTPUT_TOKENS per model call, not the output cap: the correction
- *  after the call records the real cost when it is higher. sourceChars is the
- *  length of the transcript or web page the server read, when it read one. */
+const charTokens = (chars: number) => Math.ceil(chars / 4); // as lib/budget does
+
+/** Input tokens of one inline file. */
+function inlineTokens(mimeType: unknown, data: unknown): number {
+  const length = String(data ?? "").length;
+  return readAsText(mimeType) ? charTokens(textFileBytes([{ mimeType, data }])) : fileTokens(length);
+}
+
+/** Millionths of a dollar held for the model calls of one free generation. */
+export function freeModelMicroUsd(inputTokens: number, calls = 1, model: MeteredModel = "gemini-3.1-flash-lite"): number {
+  const [pin, , pout] = MODEL_PRICES[model];
+  return calls * Math.ceil(inputTokens * pin + FREE_OUTPUT_TOKENS * pout);
+}
+
+/** The free reserve for a study pack from text, a web page, a file or a
+ *  transcript. sourceChars is the length of the page or transcript. */
+export function freeGenerationMicroUsd(
+  sourceChars: number,
+  mimeType: unknown,
+  fileData: unknown,
+  calls = 1
+): number {
+  return freeModelMicroUsd(charTokens(sourceChars) + (fileData ? inlineTokens(mimeType, fileData) : 0), calls);
+}
+
+/** The model part of the reserve for one iOS proxy request. A generation holds
+ *  characters / 4 as input and FREE_OUTPUT_TOKENS per model call; chat and
+ *  tutor hold the upper bound. sourceChars is the length of the transcript or
+ *  web page, or TYPICAL_TRANSCRIPT_CHARS before the transcript lookup. */
 export function worstCaseMicroUsd(purpose: string, body: any, sourceChars: number): number {
   const shape = requestShape(purpose, body);
   if (shape === "tutor") {
@@ -126,13 +172,23 @@ export function worstCaseMicroUsd(purpose: string, body: any, sourceChars: numbe
     return microUsdFor(String(body.question).length + String(body.context).length, 2048);
   }
   if (shape === "proxy") {
-    const { text, files, uris } = measureContents(Array.isArray(body?.contents) ? body.contents : []);
-    const input = text + files.reduce((sum, n) => sum + fileTokens(n), 0) + uris * FILE_URI_TOKENS;
+    const { text, files, inline, uris, videos } = measureContents(Array.isArray(body?.contents) ? body.contents : []);
     const cap = safeGenerationConfig(purpose, body?.generationConfig).maxOutputTokens as number;
+    const reading = uris * FILE_URI_TOKENS + videos * TYPICAL_VIDEO_TOKENS;
+    if (purpose === "generation") {
+      const input = charTokens(text) + inline.reduce((sum, f) => sum + inlineTokens(f.mimeType, f.data), 0) + reading;
+      return microUsdFor(input, Math.min(cap, FREE_OUTPUT_TOKENS));
+    }
+    const input = text + files.reduce((sum, n) => sum + fileTokens(n), 0) + reading;
     return microUsdFor(input, Math.min(cap, RESERVE_OUTPUT_TOKENS));
   }
-  const input = Math.max(sourceChars, body.content.length) + fileTokens(body.fileData?.length ?? 0);
   // A streamed study pack is three model calls.
   const calls = body.stream === true && body.type === "study_pack" && !body.fileData ? 3 : 1;
-  return calls * microUsdFor(input, RESERVE_OUTPUT_TOKENS);
+  const isVideo = body.mimeType === "video/youtube";
+  return freeGenerationMicroUsd(
+    isVideo ? sourceChars : Math.max(sourceChars, body.content.length),
+    body.mimeType,
+    body.fileData,
+    calls
+  );
 }

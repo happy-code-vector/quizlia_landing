@@ -3,16 +3,20 @@
 // answer, a closed app) gets it back with no count, lookup or model call.
 // Server-only collection videoAnswers: Firestore default-denies it to clients.
 // It is never part of the shared cache. A store error means "no saved answer".
+// An account's answers carry a hash of its uid, for account deletion.
 import { createHash } from "node:crypto";
 import { getAdminDb } from "@/lib/admin-firestore";
+import { deleteExpired } from "@/lib/expired";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_BYTES = 900_000; // under the 1 MiB document limit
 
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
 export type VideoRequest = { caller: string; videoId: string; goal: string; audience: string };
 
 async function answerRef({ caller, videoId, goal, audience }: VideoRequest) {
-  const key = createHash("sha256").update(JSON.stringify([caller, videoId, goal, audience])).digest("hex");
+  const key = sha256(JSON.stringify([caller, videoId, goal, audience]));
   return (await getAdminDb()).collection("videoAnswers").doc(key);
 }
 
@@ -38,8 +42,16 @@ export async function saveVideoAnswer(request: VideoRequest, answer: Record<stri
   try {
     const json = JSON.stringify(answer);
     if (Buffer.byteLength(json) > MAX_BYTES) return;
-    await (await answerRef(request)).set({ json, expiresAt: new Date(Date.now() + TTL_MS) });
+    const owner = request.caller.startsWith("uid:") ? { owner: sha256(request.caller.slice(4)) } : {};
+    await (await answerRef(request)).set({ json, expiresAt: new Date(Date.now() + TTL_MS), ...owner });
+    await deleteExpired(await getAdminDb(), "videoAnswers");
   } catch (err) {
     console.warn("[video-answers] save failed:", err);
   }
+}
+
+/** Account deletion. Throws when the store does. */
+export async function deleteVideoAnswersOf(uid: string): Promise<void> {
+  const mine = await (await getAdminDb()).collection("videoAnswers").where("owner", "==", sha256(uid)).get();
+  await Promise.all(mine.docs.map((d) => d.ref.delete()));
 }

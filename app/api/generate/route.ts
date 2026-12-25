@@ -7,7 +7,7 @@ import { getCachedStudyPack, getCachedStudyPackForLink, cacheFreshStudyPack, typ
 import { timingLog } from "@/lib/timing";
 import { clientAddress } from "@/lib/client-address";
 import { holdFreeSpend, spentMicroUsd, LOOKUP_MICRO_USD, type CeilingRefusal, type Hold } from "@/lib/free-ceiling";
-import { microUsdFor, textFileProblem, fileTokens } from "@/lib/request-limits";
+import { textFileProblem, freeGenerationMicroUsd, TYPICAL_TRANSCRIPT_CHARS } from "@/lib/request-limits";
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
 import { checkBudget, recordSpend, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS } from "@/lib/budget";
@@ -156,8 +156,15 @@ export async function POST(request: NextRequest) {
         // is already exhausted, and a caption-less video must not burn a credit.
         const preErr = await ensurePreQuota();
         if (preErr) return preErr;
-        const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD, clientAddress(request.headers));
-        if (!lookup.ok) return refusedByCeiling(lookup);
+        // One reserve: the lookup and the model call that follows it.
+        const reserved = await holdFreeSpend(
+          exempt,
+          LOOKUP_MICRO_USD + freeGenerationMicroUsd(TYPICAL_TRANSCRIPT_CHARS, mimeType, fileData),
+          clientAddress(request.headers)
+        );
+        if (!reserved.ok) return refusedByCeiling(reserved);
+        hold = reserved.hold;
+        hold.lookup = LOOKUP_MICRO_USD;
         const preTranscript = await getTranscript(videoId);
         if (!preTranscript) {
           return NextResponse.json(
@@ -209,15 +216,17 @@ export async function POST(request: NextRequest) {
       fetched = { url: source.url };
     }
 
-    // Reserve the worst case before the quota is counted or the model runs.
-    const sourceChars = youtubeUrl ? 120_000 : (pageContent ?? content ?? "").length;
-    const reserved = await holdFreeSpend(
-      exempt,
-      microUsdFor(sourceChars + fileTokens(fileData?.length ?? 0), RESERVE_OUTPUT_TOKENS),
-      clientAddress(request.headers)
-    );
-    if (!reserved.ok) return refusedByCeiling(reserved);
-    hold = reserved.hold;
+    // Reserve the worst case before the quota is counted or the model runs. A
+    // video has its reserve already, from before the lookup.
+    if (!hold) {
+      const reserved = await holdFreeSpend(
+        exempt,
+        freeGenerationMicroUsd((pageContent ?? content ?? "").length, mimeType, fileData),
+        clientAddress(request.headers)
+      );
+      if (!reserved.ok) return refusedByCeiling(reserved);
+      hold = reserved.hold;
+    }
 
     // Server-side quota gate. The web sends one study_pack request per
     // generation.

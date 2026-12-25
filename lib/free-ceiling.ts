@@ -5,10 +5,12 @@
 // a small call is not rounded up to a whole cent.
 //
 // One internet address may use at most ADDRESS_SHARE of the total. Its count
-// is a document under the day, named by an HMAC of the address with a random
-// salt that the day document holds. The address itself is never stored.
+// is a document in freeSpendAddresses, named by the day and an HMAC of the
+// address with a random salt that the day document holds. The address itself
+// is never stored. Each count expires a day after its day ends.
 import { createHmac, randomBytes } from "node:crypto";
 import { getAdminDb } from "@/lib/admin-firestore";
+import { deleteExpired } from "@/lib/expired";
 import { sinkFromUsage, sinkMicroUsd, type CallUsage } from "@/lib/cost-log";
 
 const MICRO_PER_CENT = 10_000;
@@ -34,19 +36,26 @@ const firestoreStore: CeilingStore = {
   async update(day, next, address) {
     const db = await getAdminDb();
     const ref = db.collection("freeSpend").doc(day);
-    return db.runTransaction(async (tx) => {
+    const expiresAt = new Date(Date.parse(nextMidnight(new Date(`${day}T00:00:00Z`))) + 86_400_000);
+    let newAddress = false;
+    const written = await db.runTransaction(async (tx) => {
       // Both reads come before both writes, as Firestore requires.
       const doc = (await tx.get(ref)).data();
       const salt: string = doc?.salt || randomBytes(16).toString("hex");
-      const mineRef = ref.collection("addresses").doc(createHmac("sha256", salt).update(address).digest("hex"));
+      const hmac = createHmac("sha256", salt).update(address).digest("hex");
+      const mineRef = db.collection("freeSpendAddresses").doc(`${day}_${hmac}`);
       const spent = Number(doc?.microUsd) || 0;
-      const mine = Number((await tx.get(mineRef)).data()?.microUsd) || 0;
+      const mineDoc = (await tx.get(mineRef)).data();
+      const mine = Number(mineDoc?.microUsd) || 0;
       const value = next(spent, mine);
       if (value === null) return false;
       tx.set(ref, { microUsd: value, salt, updatedAt: new Date().toISOString() });
-      tx.set(mineRef, { microUsd: Math.max(0, mine + value - spent) });
+      tx.set(mineRef, { microUsd: Math.max(0, mine + value - spent), expiresAt });
+      newAddress = !mineDoc;
       return true;
     });
+    if (written && newAddress) await deleteExpired(db, "freeSpendAddresses");
+    return written;
   },
 };
 
@@ -70,10 +79,12 @@ export function refusedUpstream(error: unknown): boolean {
   return error instanceof Error && /^(gemini|haiku) \d{3}$/.test(error.message);
 }
 
-/** An open reserve. Set spent to the real cost before settle; null means
- *  "unknown", and keeps the reserve. */
+/** An open reserve. Set spent to the real model cost before settle; null means
+ *  "unknown", and keeps the reserve. lookup is the transcript or video-length
+ *  lookup inside the reserve: set it when the lookup runs, and settle keeps it. */
 export interface Hold {
   spent: number | null;
+  lookup: number;
   settle(): Promise<void>;
 }
 
@@ -103,7 +114,7 @@ export async function holdFreeSpend(
   store: CeilingStore = firestoreStore,
   at = new Date()
 ): Promise<{ ok: true; hold: Hold } | CeilingRefusal> {
-  if (exempt) return { ok: true, hold: { spent: 0, settle: async () => {} } };
+  if (exempt) return { ok: true, hold: { spent: 0, lookup: 0, settle: async () => {} } };
   const day = at.toISOString().slice(0, 10);
   const refuse = (status: 429 | 503, message: string): CeilingRefusal =>
     ({ ok: false, status, code: "budget_reached", message, resetAt: nextMidnight(at) });
@@ -123,11 +134,12 @@ export async function holdFreeSpend(
   let open = true;
   const hold: Hold = {
     spent: 0,
+    lookup: 0,
     async settle() {
       if (!open) return;
       open = false;
-      const actual = hold.spent;
-      if (actual === null) return;
+      if (hold.spent === null) return;
+      const actual = hold.spent + hold.lookup;
       try {
         await store.update(day, (spent) => Math.max(0, spent + actual - worst), address);
       } catch (err) {

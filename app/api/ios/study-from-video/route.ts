@@ -15,7 +15,7 @@ import { timingLog } from "@/lib/timing";
 import { clientAddress } from "@/lib/client-address";
 import { readVideoAnswer, saveVideoAnswer } from "@/lib/video-answers";
 import { holdFreeSpend, LOOKUP_MICRO_USD } from "@/lib/free-ceiling";
-import { microUsdFor } from "@/lib/request-limits";
+import { freeModelMicroUsd, TYPICAL_TRANSCRIPT_CHARS } from "@/lib/request-limits";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
 import { addUsage, newUsageSink, recordCostAggregate, sinkMicroUsd, type UsageSink } from "@/lib/cost-log";
 
@@ -205,9 +205,19 @@ export async function POST(request: NextRequest) {
   if (!preQuota.ok) return error(preQuota.status, "quota", preQuota.message);
 
   const exempt = device ? Boolean(device.entitlement) : await isPayingAccount(accountToken, caller!.uid);
-  const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD, clientAddress(request.headers));
-  if (!lookup.ok) return error(lookup.status, lookup.code, lookup.message);
+  // One reserve before the lookup: the lookup and two model tries.
+  const tokens = (chars: number) => Math.ceil(chars / 4);
+  const reserved = await holdFreeSpend(
+    exempt,
+    LOOKUP_MICRO_USD + freeModelMicroUsd(tokens(TYPICAL_TRANSCRIPT_CHARS), 2, "claude-haiku-5-5"),
+    clientAddress(request.headers)
+  );
+  if (!reserved.ok) return error(reserved.status, reserved.code, reserved.message);
+  const hold = reserved.hold;
+  hold.lookup = LOOKUP_MICRO_USD;
 
+  let refundMetered: (() => Promise<void>) | null = null;
+  const serve = async (): Promise<Response> => {
   const transcriptStartedAt = Date.now();
   const transcript = await getTranscript(videoId);
   const transcriptMs = Date.now() - transcriptStartedAt;
@@ -223,17 +233,6 @@ export async function POST(request: NextRequest) {
     return error(422, "no_captions", "This video has no captions we can read. Try another video or the sample.");
   }
 
-  // Reserve the worst case (two model tries) before the quota is counted.
-  const reserved = await holdFreeSpend(
-    exempt,
-    2 * microUsdFor(Math.min(transcript.text.length, MAX_TRANSCRIPT_CHARS), 4000),
-    clientAddress(request.headers)
-  );
-  if (!reserved.ok) return error(reserved.status, reserved.code, reserved.message);
-  const hold = reserved.hold;
-
-  let refundMetered: (() => Promise<void>) | null = null;
-  const serve = async (): Promise<Response> => {
   if (device) {
     const plan = devicePlan(device.entitlement);
     const meter = await meterDeviceGeneration(device.deviceId, plan);

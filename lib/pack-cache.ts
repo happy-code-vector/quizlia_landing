@@ -140,8 +140,9 @@ export function freshPackKey(request: any, fetched: FetchedSource): string | nul
 /** Stores a fresh pack when it has a note with a title and no error, and
  *  freshPackKey allows it. Never throws. */
 export async function cacheFreshStudyPack(request: unknown, fetched: FetchedSource, data: unknown): Promise<void> {
-  const note = (data as { note?: { title?: unknown; error?: unknown } } | null)?.note;
-  if (!note?.title || note.error) return;
+  const pack = data as { error?: unknown; note?: { title?: unknown; error?: unknown } } | null;
+  const note = pack?.note;
+  if (pack?.error || !note?.title || note.error) return;
   const key = freshPackKey(request, fetched);
   if (key) await writeServerCache(key, data);
 }

@@ -16,9 +16,9 @@ import { FREE_TEXT_FORMAT_CONTRACT, JSON_FORMAT_CONTRACT } from "@/lib/format-co
 import { youtubeVideoId, getVideoDurationSeconds, getTranscript } from "@/lib/transcript";
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
-import { sizeProblem, safeGenerationConfig, worstCaseMicroUsd, requestShape } from "@/lib/request-limits";
+import { sizeProblem, safeGenerationConfig, worstCaseMicroUsd, requestShape, TYPICAL_TRANSCRIPT_CHARS } from "@/lib/request-limits";
 import { clientAddress } from "@/lib/client-address";
-import { holdFreeSpend, spentMicroUsd, refusedUpstream, LOOKUP_MICRO_USD, type CeilingRefusal } from "@/lib/free-ceiling";
+import { holdFreeSpend, spentMicroUsd, refusedUpstream, LOOKUP_MICRO_USD, type CeilingRefusal, type Hold } from "@/lib/free-ceiling";
 import { getCachedStudyPack, getCachedStudyPackForLink, cacheFreshStudyPack, type FetchedSource } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS, type BudgetPlan } from "@/lib/budget";
@@ -77,7 +77,24 @@ async function checkQuota(
   };
 }
 
+/** The reserve of one request against the daily total for free use. */
+type Reserve = { hold: Hold | null; streaming: boolean };
+
 export async function POST(request: NextRequest, context: { params: Promise<{ purpose: string }> }) {
+  const reserve: Reserve = { hold: null, streaming: false };
+  try {
+    return await handle(request, context, reserve);
+  } finally {
+    // The stream settles its own reserve.
+    if (!reserve.streaming) await reserve.hold?.settle();
+  }
+}
+
+async function handle(
+  request: NextRequest,
+  context: { params: Promise<{ purpose: string }> },
+  reserve: Reserve
+): Promise<Response> {
   const requestStartedAt = Date.now();
   const { purpose } = await context.params;
   if (!["generation", "chat", "onboarding"].includes(purpose)) {
@@ -151,8 +168,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       if (preErr) return preErr;
       const videoId = youtubeVideoId(uri);
       if (videoId) {
-        const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD, clientAddress(request.headers));
-        if (!lookup.ok) return refusedByCeiling(lookup);
+        // One reserve: the lookup and the model call that follows it.
+        const reserved = await holdFreeSpend(
+          exempt,
+          LOOKUP_MICRO_USD + worstCaseMicroUsd(purpose, body, TYPICAL_TRANSCRIPT_CHARS),
+          clientAddress(request.headers)
+        );
+        if (!reserved.ok) return refusedByCeiling(reserved);
+        reserve.hold = reserved.hold;
+        reserve.hold.lookup = LOOKUP_MICRO_USD;
         const duration = await getVideoDurationSeconds(videoId);
         if (duration !== null && duration > MAX_VIDEO_SECONDS) {
           return NextResponse.json(
@@ -236,8 +260,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     // New-shape cost guard is the transcript itself (generateCore caps its
     // length) — no duration lookup here. The old-shape loop above keeps its
     // duration check: those bodies can carry real video URIs.
-    const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD, clientAddress(request.headers));
-    if (!lookup.ok) return refusedByCeiling(lookup);
+    const reserved = await holdFreeSpend(
+      exempt,
+      LOOKUP_MICRO_USD + worstCaseMicroUsd(purpose, body, TYPICAL_TRANSCRIPT_CHARS),
+      clientAddress(request.headers)
+    );
+    if (!reserved.ok) return refusedByCeiling(reserved);
+    reserve.hold = reserved.hold;
+    reserve.hold.lookup = LOOKUP_MICRO_USD;
     const preTranscript = await getTranscript(preVideoId);
     if (!preTranscript) {
       return NextResponse.json(
@@ -298,15 +328,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   }
 
   // Reserve the worst case before the user's quota is counted or a model runs.
-  const sourceChars = sourceEstVideoId ? 120_000 : String(generationContent ?? "").length;
-  const reserved = await holdFreeSpend(
-    exempt,
-    worstCaseMicroUsd(purpose, body, sourceChars),
-    clientAddress(request.headers)
-  );
-  if (!reserved.ok) return refusedByCeiling(reserved);
-  const hold = reserved.hold;
-  let streaming = false; // the stream settles its own reserve
+  // A video has its reserve already, from before the lookup.
+  if (!reserve.hold) {
+    const sourceChars = String(generationContent ?? "").length;
+    const reserved = await holdFreeSpend(
+      exempt,
+      worstCaseMicroUsd(purpose, body, sourceChars),
+      clientAddress(request.headers)
+    );
+    if (!reserved.ok) return refusedByCeiling(reserved);
+    reserve.hold = reserved.hold;
+  }
+  const hold = reserve.hold;
 
   let refundMetered: (() => Promise<void>) | null = null;
   const serve = async (): Promise<Response> => {
@@ -412,7 +445,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     // budget meter below still records its worst-case guess, unchanged.
     const costSink = newUsageSink();
     hold.spent = null;
-    streaming = true;
+    reserve.streaming = true;
     const generation = streamStudyPack(streamSource, band, costSink);
     return new NextResponse(
       new ReadableStream({
@@ -682,8 +715,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     // Read through a cast: TypeScript does not see the write inside serve().
     await (refundMetered as (() => Promise<void>) | null)?.();
     return NextResponse.json({ error: { code: 500, message: "Proxy failure" } }, { status: 500 });
-  } finally {
-    if (!streaming) await hold.settle();
   }
 }
 

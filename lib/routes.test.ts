@@ -8,6 +8,7 @@ import { RESERVE_OUTPUT_TOKENS } from "./budget";
 import { POST as proxyRoute } from "../app/api/ios/gemini/[purpose]/route";
 import { POST as generateRoute } from "../app/api/generate/route";
 import { POST as videoRoute } from "../app/api/ios/study-from-video/route";
+import { POST as unlinkRoute } from "../app/api/account/unlink-devices/route";
 
 beforeEach(reset);
 
@@ -38,7 +39,7 @@ const youtube = (id: string) => ({ type: "study_pack", content: `https://youtu.b
 const day = () => new Date().toISOString().split("T")[0];
 const total = () => docs.get(`freeSpend/${day()}`)?.microUsd ?? 0;
 const addressTotal = () =>
-  [...docs].filter(([k]) => k.startsWith(`freeSpend/${day()}/addresses/`)).reduce((sum, [, v]) => sum + v.microUsd, 0);
+  [...docs].filter(([k]) => k.startsWith(`freeSpendAddresses/${day()}_`)).reduce((sum, [, v]) => sum + v.microUsd, 0);
 const cached = () => [...docs.keys()].filter((k) => k.startsWith("generationCache/"));
 const freeUsed = (path: string) => docs.get(path)?.freeUsed === true;
 const paidDevice = (id: string) =>
@@ -66,6 +67,16 @@ for (const [name, extra, poison] of [
     assert.equal(cached().length, 1);
   });
 }
+
+test("a pack with a top-level error is not cached", async () => {
+  (PACK as any).error = "unreadable";
+  try {
+    assert.equal((await proxy({ ...youtube(vid(18)), stream: false }, { device: "device-top-error" })).status, 200);
+    assert.deepEqual(cached(), []);
+  } finally {
+    delete (PACK as any).error;
+  }
+});
 
 for (const bad of [{ note: { error: "quota", message: "m" } }, { note: {} }]) {
   test(`a streamed pack with ${JSON.stringify(bad.note)} is not cached`, async () => {
@@ -158,8 +169,11 @@ test("500 caption-less lookups from one address do not stop another address", as
   assert.equal(other.status, 200);
 });
 
-// How many lookups fit one address's share of the default 500 cents.
-const SHARE_LOOKUPS = (500 * 10_000 * ADDRESS_SHARE) / LOOKUP_MICRO_USD;
+// How many caption-less videos fit one address's share of the default 500
+// cents: each keeps one lookup, and the next must still fit its whole reserve.
+const SHARE = 500 * 10_000 * ADDRESS_SHARE;
+const VIDEO_RESERVE = LOOKUP_MICRO_USD + 2 * Math.ceil((30_000 / 4) * 0.1 + 8_192 * 0.5);
+const SHARE_LOOKUPS = Math.floor((SHARE - VIDEO_RESERVE) / LOOKUP_MICRO_USD) + 1;
 
 test("addresses in one IPv6 /64 share a limit, and no address is stored or logged", async () => {
   fake.noCaptions = () => true;
@@ -184,9 +198,8 @@ test("requests with no address header share one limit; x-forwarded-for is not re
 
 test("one transaction reserves and one corrects", async () => {
   await video(vid(16), { device: "device-tx-0001" });
-  // Two reserves (lookup, model) and one correction. A lookup reserve is
-  // never corrected: it is the price of the lookup.
-  assert.equal(counts.ceiling, 3);
+  // One reserve (lookup plus model) and one correction.
+  assert.equal(counts.ceiling, 2);
   reset();
   paidDevice("device-tx-0002");
   await video(vid(16), { device: "device-tx-0002" });
@@ -297,3 +310,157 @@ test("the video answer keeps its shape", async () => {
   const r = await video(vid(13), { device: "device-shape-07" });
   assert.deepEqual(Object.keys(r.json), ["videoId", "transcriptSource", "sourceText", "sourceKind", ...Object.keys(VIDEO_ANSWER)]);
 });
+
+// ---- N1: many requests at the same time from one address
+
+const big = "JVBE".repeat(1_375_000); // 5.5 MB of base64, the app's PDF limit
+const paths = [
+  ["video, iOS proxy", 1000, 1_000, (i: number) => proxy(youtube(vid(1000 + i)), { device: `device-n1p-${i}xx` })],
+  ["video, website", 2000, 1_000, (i: number) => web(youtube(vid(2000 + i)), `uid-n1w-${i}`)],
+  ["study-from-video", 3000, 350, (i: number) => video(vid(3000 + i), { device: `device-n1v-${i}xx` })],
+] as const;
+async function burst(count: number, run: (i: number) => Promise<{ status: number }>) {
+  fake.delayMs = 500;
+  fake.transcriptChars = 30_000;
+  const statuses = (await Promise.all(Array.from({ length: count }, (_, i) => run(i)))).map((r) => r.status);
+  fake.delayMs = 0;
+  const ok = statuses.filter((s) => s === 200).length;
+  process.stdout.write(`BURST ${count}: ${ok} x 200, ${statuses.filter((s) => s === 429).length} x 429\n`);
+  return ok;
+}
+
+for (const [name, , , run] of paths) {
+  test(`30 at once from one address (${name}): 30 x 200`, async () => {
+    assert.equal(await burst(30, run), 30);
+  });
+}
+
+test("30 typed notes at once from one address: 30 x 200", async () => {
+  assert.equal(await burst(30, (i) => proxy(notes, { device: `device-n1t-${i}xx` })), 30);
+});
+
+test("30 typed notes of 250,000 characters at once from one address: 30 x 200", async () => {
+  const body = { type: "study_pack", content: "word ".repeat(50_000) };
+  assert.equal(await burst(30, (i) => proxy(body, { device: `device-n1l-${i}xx` })), 30);
+});
+
+// No client sends stream. A streamed pack is three model calls, so fewer fit.
+test("30 streamed videos at once from one address: the share holds 19", async () => {
+  const run = (i: number) => proxy({ ...youtube(vid(5000 + i)), stream: true }, { device: `device-n1s-${i}xx` });
+  assert.equal(await burst(30, run), 19);
+});
+
+for (const [name, base, , run] of paths.slice(0, 2)) {
+  test(`a video whose model call is refused (${name}) keeps the lookup only`, async () => {
+    fake.model = "http500";
+    assert.ok((await run(900 + base)).status >= 400);
+    assert.equal(total(), LOOKUP_MICRO_USD);
+  });
+
+  test(`a video whose model call throws (${name}) keeps the whole reserve`, async () => {
+    fake.model = "throw";
+    assert.ok((await run(950 + base)).status >= 500);
+    assert.ok(total() > LOOKUP_MICRO_USD, `${total()}`);
+  });
+}
+
+test("30 PDFs of 5.5 MB at once from one address: 30 x 200", async () => {
+  const body = { type: "study_pack", content: "Analyze this PDF document", mimeType: "application/pdf", fileData: big };
+  assert.equal(await burst(30, (i) => proxy(body, { device: `device-n1f-${i}xx` })), 30);
+});
+
+for (const [name, base, real, run] of paths) {
+  test(`100 at once from one address (${name}): a refused one spends nothing`, async () => {
+    const ok = await burst(100, (i) => run(i + 100));
+    assert.ok(ok > 0, "none passed");
+    assert.equal(fake.lookups, ok, "lookups for refused requests");
+    assert.equal(total(), ok * (LOOKUP_MICRO_USD + real));
+    assert.equal(addressTotal(), total());
+    assert.equal((await proxy(notes, { device: `device-n1-after-${base}` })).status, 200);
+  });
+}
+
+// The first iOS builds send the video address itself, and the model reads the video.
+test("old-shape video at once from one address: a refused one spends nothing", async () => {
+  const body = (i: number) => ({ contents: [{ parts: [{ text: "Make a note" }, { file_data: { file_uri: `https://youtu.be/${vid(4000 + i)}` } }] }] });
+  const ok = await burst(30, (i) => proxy(body(i), { device: `device-n1o-${i}xx` }));
+  assert.ok(ok >= 13, `${ok}`);
+  assert.equal(total(), ok * (LOOKUP_MICRO_USD + 1_000));
+});
+
+for (const [label, arrange, status, ids] of [
+  ["no captions", () => (fake.noCaptions = () => true), 422, 500],
+  ["a failed lookup", () => (fake.noCaptions = () => { throw new Error("lookup failed"); }), 422, 700],
+] as const) {
+  for (const [name, base, , run] of paths) {
+    test(`${label} (${name}): the total holds the lookup only`, async () => {
+      arrange();
+      const r = await run(ids + base);
+      assert.ok(r.status === status || r.status >= 500, `${r.status}`);
+      assert.equal(total(), LOOKUP_MICRO_USD);
+      assert.equal(fake.modelCalls, 0);
+      assert.ok(fake.lookups > 0, "no lookup ran");
+    });
+  }
+}
+
+test("a video note costs the lookup plus the real model cost, also above the reserve", async () => {
+  TOKENS.out = 50_000;
+  assert.equal((await video(vid(19), { device: "device-n1-high" })).status, 200);
+  assert.equal(total(), LOOKUP_MICRO_USD + Math.round(TOKENS.in * 0.1 + TOKENS.out * 0.5));
+});
+
+// ---- N2 and N5: expired documents and account deletion
+
+const answers = () => [...docs].filter(([k]) => k.startsWith("videoAnswers/"));
+const addresses = () => [...docs].filter(([k]) => k.startsWith("freeSpendAddresses/"));
+const old = () => ({ expiresAt: new Date(Date.now() - 1000) });
+
+test("saving an answer deletes a few expired answers, and no live one", async () => {
+  for (let i = 0; i < 8; i++) docs.set(`videoAnswers/old${i}`, old());
+  docs.set("videoAnswers/live", { expiresAt: new Date(Date.now() + 60_000) });
+  assert.equal((await video(vid(20), { device: "device-n2-clean" })).status, 200);
+  const left = answers().map(([k]) => k);
+  assert.ok(left.includes("videoAnswers/live"));
+  assert.equal(left.filter((k) => k.startsWith("videoAnswers/old")).length, 3);
+});
+
+test("a failed clean-up does not change the reply", async () => {
+  docs.set("videoAnswers/old", old());
+  down.queries = true;
+  assert.equal((await video(vid(21), { device: "device-n2-fail" })).status, 200);
+  assert.equal(answers().length, 2);
+});
+
+test("a new address count deletes a few expired ones, outside the reserve", async () => {
+  for (let i = 0; i < 8; i++) docs.set(`freeSpendAddresses/2020-01-01_${i}`, { microUsd: 1, ...old() });
+  assert.equal((await proxy(notes, { device: "device-n5-addr" })).status, 200);
+  assert.equal(addresses().filter(([k]) => k.includes("2020-01-01")).length, 3);
+  const [mine] = addresses().filter(([k]) => k.includes(day()));
+  assert.ok(mine[1].expiresAt.getTime() > Date.now() + 86_400_000 - 1000);
+  down.queries = true;
+  assert.equal((await proxy(notes, { device: "device-n5-addr2", ip: "192.0.2.77" })).status, 200);
+});
+
+test("account deletion removes the saved answers of that account only", async () => {
+  await video(vid(22), { uid: "uid-gone" });
+  await video(vid(22), { uid: "uid-stays" });
+  await video(vid(22), { device: "device-n2-stays" });
+  assert.equal(answers().length, 3);
+  assert.doesNotMatch(JSON.stringify(answers()), /uid-gone|uid-stays/);
+  const r = await call(unlinkRoute(request({}, { uid: "uid-gone" })));
+  assert.equal(r.status, 200);
+  assert.equal(answers().length, 2);
+});
+
+// ---- N4
+
+for (const mimeType of ["application/json", "application/octet-stream", "audio/mpeg", "video/mp4"]) {
+  test(`a large ${mimeType} file obeys the text limit`, async () => {
+    const data = Buffer.from("a".repeat(400_000)).toString("base64");
+    const onProxy = await proxy({ type: "study_pack", content: "Analyze this", mimeType, fileData: data }, { device: "device-n4-0001" });
+    const oldShape = await proxy({ contents: [{ parts: [{ inline_data: { mime_type: mimeType, data } }] }] }, { device: "device-n4-0002" });
+    const onWeb = await web({ type: "study_pack", content: "Analyze this", mimeType, fileData: data }, "uid-n4");
+    assert.deepEqual([onProxy.status, oldShape.status, onWeb.status], [413, 413, 413]);
+  });
+}
