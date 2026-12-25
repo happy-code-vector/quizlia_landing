@@ -110,8 +110,7 @@ service cloud.firestore {
         && chatTotal >= 0
         && chatTotal <= 1
         && data.get('freeUsed', false) is bool
-        && (!('recentSets' in data)
-            || (data.recentSets is list && data.recentSets.size() <= 20));
+        && !('recentSets' in data);
     }
 
     // Generation quota updates: enforce int types and lifetime invariants
@@ -133,8 +132,7 @@ service cloud.firestore {
         && newChatUsed is int
         && newChatTotal is int
         && newData.get('freeUsed', false) is bool
-        && (!('recentSets' in newData)
-            || (newData.recentSets is list && newData.recentSets.size() <= 20))
+        && protectedFieldUnchanged(oldData, newData, 'recentSets')
         // Lifetime invariants across both same-day and rollover:
         && (!oldData.get('freeUsed', false)
             || newData.get('freeUsed', false) == true)
@@ -263,6 +261,24 @@ service cloud.firestore {
     // redemption in app/api/promo/route.ts). Clients never read or write
     // directly, preventing enumeration of active codes or usersUsed UIDs.
     match /promoCodes/{code} {
+      allow read, write: if false;
+    }
+
+    // Server-only spend, ceiling, cached-answer, and kill-switch collections.
+    // All reads/writes go through the Admin SDK.
+    match /freeSpend/{day} {
+      allow read, write: if false;
+    }
+    match /freeSpendAddresses/{id} {
+      allow read, write: if false;
+    }
+    match /videoAnswers/{id} {
+      allow read, write: if false;
+    }
+    match /usage/{key} {
+      allow read, write: if false;
+    }
+    match /config/{doc} {
       allow read, write: if false;
     }
   }
