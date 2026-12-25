@@ -9,7 +9,7 @@ import {
 } from "@/lib/caller";
 import { meterDeviceScan, refundDeviceScan, readDevice, type DeviceDoc } from "@/lib/devices";
 import { getAdminDb } from "@/lib/admin-firestore";
-import { planFromUserRecord, today, type PlanKind, type SubscriptionEntry } from "@/lib/quota";
+import { planFromUserRecord, planFromSubscriptions, today, type PlanKind, type SubscriptionEntry } from "@/lib/quota";
 import {
   normalizeSentences,
   isMostlyNoise,
@@ -74,7 +74,7 @@ async function hasCompletedStudySet(deviceDoc: DeviceDoc, uid: string | null): P
 /** Account callers' plan + admin flag from users/{uid} (Admin SDK read —
  *  quota.ts reads it through the caller's token; here the server owns the
  *  whole path, so the server reads it). */
-async function accountPlan(uid: string): Promise<{ plan: PlanKind; admin: boolean }> {
+async function accountPlan(uid: string): Promise<{ plan: PlanKind; admin: boolean; paid: boolean }> {
   try {
     const db = await getAdminDb();
     const snap = await db.collection("users").doc(uid).get();
@@ -91,16 +91,19 @@ async function accountPlan(uid: string): Promise<{ plan: PlanKind; admin: boolea
         freePlanExpiresAt: doc.freePlanExpiresAt,
       }),
       admin: Boolean(doc.admin),
+      paid: planFromSubscriptions(doc.subscriptions ?? {}) !== "free",
     };
   } catch (err) {
     console.warn("[exam-lens] users read failed, treating as free:", err);
-    return { plan: "free", admin: false };
+    return { plan: "free", admin: false, paid: false };
   }
 }
 
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
 import { newUsageSink, sinkMicroUsd, recordCostAggregate } from "@/lib/cost-log";
+import { holdFreeSpend } from "@/lib/free-ceiling";
+import { microUsdFor } from "@/lib/request-limits";
 
 export async function POST(request: NextRequest) {
   const requestStartedAt = Date.now();
@@ -170,8 +173,10 @@ export async function POST(request: NextRequest) {
   }
   let plan: PlanKind;
   let admin = false;
+  let paidAccount = false;
   if (caller) {
     const resolved = await accountPlan(caller.uid);
+    paidAccount = resolved.paid;
     plan = resolved.plan;
     admin = resolved.admin;
   } else if (device) {
@@ -181,6 +186,18 @@ export async function POST(request: NextRequest) {
   }
   const limit = admin ? Infinity : plan === "free" ? FREE_SCANS_PER_DAY : PAID_SCANS_PER_DAY;
 
+  // Callers without a paid budget share one daily total. Two model tries.
+  const exempt = admin || Boolean(device?.entitlement) || paidAccount;
+  const reserved = await holdFreeSpend(
+    exempt,
+    2 * microUsdFor(sentences.reduce((n, s) => n + s.t.length, 0), 400)
+  );
+  if (!reserved.ok) {
+    return errorResponse(reserved.status, reserved.code, reserved.message, { resetAt: reserved.resetAt });
+  }
+  const hold = reserved.hold;
+
+  const serve = async (): Promise<Response> => {
   if (!admin) {
     const deviceDoc = await readDevice(deviceId);
     const scansToday = deviceDoc.scanDate === today() ? deviceDoc.scanUsed ?? 0 : 0;
@@ -235,7 +252,10 @@ export async function POST(request: NextRequest) {
   // Real usage for the cost log. A scan can make two model calls, and a
   // failed scan still spent tokens, so the sink is recorded either way.
   const costSink = newUsageSink();
+  hold.spent = null;
   const outcome = await rankKeyPoints(input, costSink);
+  // An HTTP error reply is not billed and adds nothing to the sink.
+  if (outcome.ok || outcome.code !== "busy" || !outcome.noReply) hold.spent = sinkMicroUsd(costSink);
   if (!admin && costSink.calls > 0) {
     await recordCostAggregate({
       tier: budget?.plan ? "paid" : "free",
@@ -281,4 +301,11 @@ export async function POST(request: NextRequest) {
     totalMs: Date.now() - requestStartedAt,
   });
   return NextResponse.json({ keyPoints: outcome.keyPoints, language, cached: false });
+  };
+
+  try {
+    return await serve();
+  } finally {
+    await hold.settle();
+  }
 }

@@ -195,7 +195,8 @@ export type RankOutcome =
   // 422 — unmetered (item 42)
   | { ok: false; status: 422; code: "not_enough_text" }
   // 503 busy — unmetered; the route refunds the scan
-  | { ok: false; status: 503; code: "busy" };
+  // noReply: a call threw, so what it cost is unknown.
+  | { ok: false; status: 503; code: "busy"; noReply?: boolean };
 
 /** Ranks once, retrying with a stricter prompt when the first pass keeps
  *  fewer than 6 points; the floor after the retry is 4 (item 43). */
@@ -212,7 +213,7 @@ export async function rankKeyPoints(input: RankInput, sink?: UsageSink): Promise
       if (retried.length > keyPoints.length) keyPoints = retried;
     }
   } catch {
-    return { ok: false, status: 503, code: "busy" };
+    return { ok: false, status: 503, code: "busy", noReply: true };
   }
 
   // A model that returned nothing usable at all is busy (retryable), not a

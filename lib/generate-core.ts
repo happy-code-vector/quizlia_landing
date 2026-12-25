@@ -89,7 +89,7 @@ export interface GenerateInput {
 
 export type GenerateResult =
   | { ok: true; data: any; usage?: { inTokens: number; cachedTokens: number; outTokens: number; thoughtTokens?: number } }
-  | { ok: false; status: number; message: string; code?: string };
+  | { ok: false; status: number; message: string; code?: string; unbilled?: boolean; usage?: { inTokens: number; cachedTokens: number; outTokens: number; thoughtTokens?: number } };
 
 // Item 65: source type for the timing lines — youtube (transcript path),
 // photo/pdf (inline fileData), or plain text.
@@ -480,7 +480,7 @@ export async function generateCore(input: GenerateInput): Promise<GenerateResult
       modelMs,
       totalMs: Date.now() - startedAt,
     });
-    return { ok: false, status: 500, message: "Failed to generate content" };
+    return { ok: false, status: 500, message: "Failed to generate content", unbilled: true };
   }
 
   const data = await response.json();
@@ -508,7 +508,16 @@ export async function generateCore(input: GenerateInput): Promise<GenerateResult
   });
 
   if (!output) {
-    return { ok: false, status: 500, message: "No output from model" };
+    return {
+      ok: false,
+      status: 500,
+      message: "No output from model",
+      usage: {
+        inTokens: usage.promptTokenCount ?? 0,
+        cachedTokens: usage.cachedContentTokenCount ?? 0,
+        outTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+      },
+    };
   }
 
   // Try to parse as JSON (note/flashcard/quiz/study_pack all return JSON)

@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canGenerate, meterGeneration, refundAccountGeneration, type PlanKind } from "@/lib/quota";
+import { canGenerate, isPayingAccount, meterGeneration, refundAccountGeneration, type PlanKind } from "@/lib/quota";
 import { resolveCaller } from "@/lib/token-verify";
 import { generateCore } from "@/lib/generate-core";
 import { youtubeVideoId, getTranscript } from "@/lib/transcript";
 import { getCachedStudyPack, getCachedStudyPackForLink, cacheFreshStudyPack, type FetchedSource } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
+import { holdFreeSpend, spentMicroUsd, LOOKUP_MICRO_USD, type CeilingRefusal, type Hold } from "@/lib/free-ceiling";
+import { microUsdFor, fileTokens } from "@/lib/request-limits";
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
 import { checkBudget, recordSpend, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS } from "@/lib/budget";
@@ -58,6 +60,7 @@ async function checkQuota(
 
 export async function POST(request: NextRequest) {
   const requestStartedAt = Date.now();
+  let hold: Hold | null = null; // reserve against the daily total for free use
   try {
     // Authenticate upfront so unauthenticated callers cannot trigger cache lookups,
     // paid Supadata/TranscriptAPI calls, web fetches, or model calls.
@@ -70,12 +73,23 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { type, content, fileData, setId } = body;
+    // A list or an object would pass the length checks below.
+    if ([type, content, fileData, body.mimeType].some((v) => v != null && typeof v !== "string")) {
+      return NextResponse.json({ error: "Content is not readable" }, { status: 400 });
+    }
     if (typeof content === "string" && content.length > MAX_CONTENT_CHARS) {
       return NextResponse.json({ error: "Content is too long to process" }, { status: 413 });
     }
     if (typeof fileData === "string" && fileData.length > MAX_FILE_BASE64_CHARS) {
       return NextResponse.json({ error: "File is too large to process" }, { status: 413 });
     }
+
+    const exempt = await isPayingAccount(token, caller.uid);
+    const refusedByCeiling = (r: CeilingRefusal) =>
+      NextResponse.json(
+        { success: false, error: r.code, message: r.message, resetAt: r.resetAt },
+        { status: r.status }
+      );
 
     let preQuotaChecked = false;
     const ensurePreQuota = async (): Promise<Response | null> => {
@@ -137,6 +151,8 @@ export async function POST(request: NextRequest) {
         // is already exhausted, and a caption-less video must not burn a credit.
         const preErr = await ensurePreQuota();
         if (preErr) return preErr;
+        const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD);
+        if (!lookup.ok) return refusedByCeiling(lookup);
         const preTranscript = await getTranscript(videoId);
         if (!preTranscript) {
           return NextResponse.json(
@@ -188,8 +204,17 @@ export async function POST(request: NextRequest) {
       fetched = { url: source.url };
     }
 
+    // Reserve the worst case before the quota is counted or the model runs.
+    const sourceChars = youtubeUrl ? 120_000 : (pageContent ?? content ?? "").length;
+    const reserved = await holdFreeSpend(
+      exempt,
+      microUsdFor(sourceChars + fileTokens(fileData?.length ?? 0), 65_536)
+    );
+    if (!reserved.ok) return refusedByCeiling(reserved);
+    hold = reserved.hold;
+
     // Server-side quota gate. The web sends one study_pack request per
-    // generation; setId still dedupes metering against client re-fires.
+    // generation.
     const quota = await checkQuota(token, caller.uid, setId);
     if (quota.error) return quota.error;
     const refundIfCharged = async () => {
@@ -224,12 +249,15 @@ export async function POST(request: NextRequest) {
     // Supadata transcript extraction for YouTube, the Gemini call, and
     // response cleaning all live there. The Gemini-key and invalid-type
     // checks moved into it as well.
+    hold.spent = null;
     const result = await generateCore({
       type,
       content: youtubeUrl ?? pageContent ?? content,
       mimeType,
       fileData,
     });
+
+    hold.spent = spentMicroUsd(result);
 
     if (result.ok && result.usage) {
       // Item 22: record real spend — purchase-keyed when known, uid-keyed
@@ -359,5 +387,7 @@ export async function POST(request: NextRequest) {
       },
       { status: 500 }
     );
+  } finally {
+    await hold?.settle();
   }
 }

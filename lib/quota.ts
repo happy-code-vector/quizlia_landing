@@ -179,7 +179,7 @@ async function restPatch(
   return response.ok;
 }
 
-async function readUser(token: string, uid: string): Promise<{ plan: PlanKind; admin: boolean }> {
+async function readUser(token: string, uid: string): Promise<{ plan: PlanKind; admin: boolean; paid: boolean }> {
   const user = await restGet(`users/${uid}`, token);
   const subs: any = user?.fields?.subscriptions?.mapValue?.fields ?? {};
   const parsed: Subs = {};
@@ -199,7 +199,21 @@ async function readUser(token: string, uid: string): Promise<{ plan: PlanKind; a
         user?.fields?.freePlanExpiresAt?.timestampValue,
     }),
     admin: user?.fields?.admin?.booleanValue === true,
+    paid: planFromSubscriptions(parsed) !== "free",
   };
+}
+
+/** True when the account has a subscription in force (or is a super admin),
+ *  so the daily total for free use does not apply. A promo month is not paid.
+ *  A read failure counts as free. */
+export async function isPayingAccount(token: string, uid: string): Promise<boolean> {
+  try {
+    const { paid, admin } = await readUser(token, uid);
+    return paid || admin;
+  } catch (error) {
+    console.warn("[quota] plan read failed, treating as free:", error);
+    return false;
+  }
 }
 
 async function getQuota(token: string, uid: string): Promise<QuotaDoc | null> {

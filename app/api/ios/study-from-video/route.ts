@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canGenerate, meterGeneration, refundAccountGeneration, type PlanKind } from "@/lib/quota";
+import { canGenerate, isPayingAccount, meterGeneration, refundAccountGeneration, type PlanKind } from "@/lib/quota";
 import { exchangeRefreshToken } from "@/lib/token-verify";
 import {
   verifyAppCheck,
@@ -12,6 +12,8 @@ import {
 import { canDeviceGenerate, meterDeviceGeneration, refundDeviceGeneration } from "@/lib/devices";
 import { getTranscript, youtubeVideoId } from "@/lib/transcript";
 import { timingLog } from "@/lib/timing";
+import { holdFreeSpend, LOOKUP_MICRO_USD } from "@/lib/free-ceiling";
+import { microUsdFor } from "@/lib/request-limits";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
 import { addUsage, newUsageSink, recordCostAggregate, sinkMicroUsd, type UsageSink } from "@/lib/cost-log";
 
@@ -189,6 +191,10 @@ export async function POST(request: NextRequest) {
     : await canGenerate(accountToken, caller!.uid);
   if (!preQuota.ok) return error(preQuota.status, "quota", preQuota.message);
 
+  const exempt = device ? Boolean(device.entitlement) : await isPayingAccount(accountToken, caller!.uid);
+  const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD);
+  if (!lookup.ok) return error(lookup.status, lookup.code, lookup.message);
+
   const transcriptStartedAt = Date.now();
   const transcript = await getTranscript(videoId);
   const transcriptMs = Date.now() - transcriptStartedAt;
@@ -204,6 +210,15 @@ export async function POST(request: NextRequest) {
     return error(422, "no_captions", "This video has no captions we can read. Try another video or the sample.");
   }
 
+  // Reserve the worst case (two model tries) before the quota is counted.
+  const reserved = await holdFreeSpend(
+    exempt,
+    2 * microUsdFor(Math.min(transcript.text.length, MAX_TRANSCRIPT_CHARS), 4000)
+  );
+  if (!reserved.ok) return error(reserved.status, reserved.code, reserved.message);
+  const hold = reserved.hold;
+
+  const serve = async (): Promise<Response> => {
   let refundMetered: (() => Promise<void>) | null = null;
   if (device) {
     const plan = devicePlan(device.entitlement);
@@ -252,9 +267,12 @@ export async function POST(request: NextRequest) {
   // One retry on malformed output; the user never sees a made-up note.
   const modelStartedAt = Date.now();
   const costSink = newUsageSink();
+  hold.spent = null;
   const first = await callModel(prompt, costSink);
   const second = first.result ? null : await callModel(prompt, costSink);
   const result = first.result ?? second?.result ?? null;
+  // Both tries answered: an HTTP error is not billed and adds nothing.
+  hold.spent = sinkMicroUsd(costSink);
   const modelMs = Date.now() - modelStartedAt;
   // Both tries are billed, so the budget meter counts both.
   if (budget && (costSink.inTokens || costSink.outTokens)) {
@@ -295,4 +313,11 @@ export async function POST(request: NextRequest) {
     sourceKind: "transcript",
     ...result,
   });
+  };
+
+  try {
+    return await serve();
+  } finally {
+    await hold.settle();
+  }
 }
