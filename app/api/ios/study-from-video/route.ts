@@ -26,9 +26,10 @@ export const maxDuration = 60;
 //   -> 401 not signed in · 422 no_captions / bad_link · 429 quota · 502 model
 //
 // Metering: this is the user's free note (PRD section 8). It is charged only
-// after a transcript is found, and `setId` keeps retries of the same video
-// on the same day from charging twice. Signed-out devices (X-Device-ID,
-// lib/caller) meter at the same checkpoint via lib/devices.
+// after a transcript is found. Signed-out devices (X-Device-ID, lib/caller)
+// meter at the same checkpoint via lib/devices; for them only, a setId that
+// this route builds from the video ID keeps a retry of the same video on the
+// same day from charging twice. Accounts are charged for every study set.
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const MODEL = "claude-haiku-5-5";
 const MAX_TRANSCRIPT_CHARS = 120_000;
@@ -185,7 +186,7 @@ export async function POST(request: NextRequest) {
   // exhausted free/daily callers return 429 without burning transcript credits.
   const preQuota = device
     ? await canDeviceGenerate(device.deviceId, devicePlan(device.entitlement), `video-${videoId}`)
-    : await canGenerate(accountToken, caller!.uid, `video-${videoId}`);
+    : await canGenerate(accountToken, caller!.uid);
   if (!preQuota.ok) return error(preQuota.status, "quota", preQuota.message);
 
   const transcriptStartedAt = Date.now();
@@ -210,7 +211,7 @@ export async function POST(request: NextRequest) {
     if (!meter.ok) return error(meter.status, "quota", meter.message);
     refundMetered = () => refundDeviceGeneration(device!.deviceId, plan);
   } else if (caller) {
-    const quota = await meterGeneration(accountToken, caller.uid, `video-${videoId}`);
+    const quota = await meterGeneration(accountToken, caller.uid);
     if (!quota.ok) return error(quota.status, "quota", quota.message);
     if (quota.charged) {
       const chargedPlan: PlanKind = quota.plan ?? "free";

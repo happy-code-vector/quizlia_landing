@@ -103,7 +103,8 @@ export async function canDeviceGenerate(
 }
 
 /** Mirrors meterGeneration() from lib/quota.ts for device callers.
- *  `setId` dedupes retries (same semantics as quota.ts recentSets) — a
+ *  `setId` dedupes retries. Pass only an ID that the server built from the
+ *  content; a client-chosen ID would make any request free — a
  *  paid device retrying a failed video generation burns one unit, not one
  *  per attempt. */
 export async function meterDeviceGeneration(
