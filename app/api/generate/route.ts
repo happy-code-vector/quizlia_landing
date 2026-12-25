@@ -5,8 +5,9 @@ import { generateCore } from "@/lib/generate-core";
 import { youtubeVideoId, getTranscript } from "@/lib/transcript";
 import { getCachedStudyPack, getCachedStudyPackForLink, cacheFreshStudyPack, type FetchedSource } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
+import { clientAddress } from "@/lib/client-address";
 import { holdFreeSpend, spentMicroUsd, LOOKUP_MICRO_USD, type CeilingRefusal, type Hold } from "@/lib/free-ceiling";
-import { microUsdFor, fileTokens } from "@/lib/request-limits";
+import { microUsdFor, textFileProblem, fileTokens } from "@/lib/request-limits";
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
 import { checkBudget, recordSpend, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS } from "@/lib/budget";
@@ -83,6 +84,9 @@ export async function POST(request: NextRequest) {
     if (typeof fileData === "string" && fileData.length > MAX_FILE_BASE64_CHARS) {
       return NextResponse.json({ error: "File is too large to process" }, { status: 413 });
     }
+    if (textFileProblem(body.mimeType, fileData)) {
+      return NextResponse.json({ error: "Content is too long to process" }, { status: 413 });
+    }
 
     const exempt = await isPayingAccount(token, caller.uid);
     const refusedByCeiling = (r: CeilingRefusal) =>
@@ -151,7 +155,7 @@ export async function POST(request: NextRequest) {
         // is already exhausted, and a caption-less video must not burn a credit.
         const preErr = await ensurePreQuota();
         if (preErr) return preErr;
-        const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD);
+        const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD, clientAddress(request.headers));
         if (!lookup.ok) return refusedByCeiling(lookup);
         const preTranscript = await getTranscript(videoId);
         if (!preTranscript) {
@@ -208,7 +212,8 @@ export async function POST(request: NextRequest) {
     const sourceChars = youtubeUrl ? 120_000 : (pageContent ?? content ?? "").length;
     const reserved = await holdFreeSpend(
       exempt,
-      microUsdFor(sourceChars + fileTokens(fileData?.length ?? 0), 65_536)
+      microUsdFor(sourceChars + fileTokens(fileData?.length ?? 0), RESERVE_OUTPUT_TOKENS),
+      clientAddress(request.headers)
     );
     if (!reserved.ok) return refusedByCeiling(reserved);
     hold = reserved.hold;

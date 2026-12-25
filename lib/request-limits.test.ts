@@ -49,11 +49,12 @@ test("generationConfig keeps only known fields, one candidate and a ceiling", ()
   assert.deepEqual(safeGenerationConfig("onboarding", { maxOutputTokens: -5 }), { maxOutputTokens: 8192 });
 });
 
-test("the reserve covers the largest possible answer of each path", () => {
+test("the reserve holds RESERVE_OUTPUT_TOKENS of output for each model call", () => {
   const out = (tokens: number) => Math.round(tokens * 1.5);
-  assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x" }, 1) >= out(65536));
+  assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x" }, 1) >= out(16384));
+  assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x" }, 1) < out(16385));
   assert.ok(worstCaseMicroUsd("generation", { type: "study_pack", content: "x", stream: true }, 1) >= out(3 * 16384));
-  assert.ok(worstCaseMicroUsd("generation", { contents: [turn("x")] }, 0) >= out(65536));
+  assert.ok(worstCaseMicroUsd("generation", { contents: [turn("x")] }, 0) >= out(16384));
   assert.ok(worstCaseMicroUsd("chat", { contents: [turn("x")] }, 0) >= out(8192));
   assert.ok(worstCaseMicroUsd("chat", { question: "q", context: "c" }, 0) >= out(2048));
   assert.ok(worstCaseMicroUsd("chat", { question: "q", context: "c" }, 0) < out(8192));
@@ -69,14 +70,14 @@ test("the settings each app build sends pass unchanged", () => {
 test("the reserve follows the branch that the route runs", () => {
   const mixed = { type: "study_pack", content: "x", question: "q", source_text: "s" };
   assert.equal(requestShape("generation", mixed), "generate");
-  assert.ok(worstCaseMicroUsd("generation", mixed, 1) >= Math.round(65536 * 1.5));
+  assert.ok(worstCaseMicroUsd("generation", mixed, 1) >= Math.round(16384 * 1.5));
   assert.equal(requestShape("chat", mixed), "tutor");
   assert.equal(requestShape("generation", { type: "study_pack", content: "x", contents: [] }), "proxy");
   assert.equal(requestShape("chat", { type: "study_pack", content: "x" }), "proxy");
   assert.equal(requestShape("chat", { question: "q", context: "c" }), "chat");
   // Only a study pack streams; another type with stream set is one full call.
   const video = { type: "note", content: "x", mimeType: "video/youtube", stream: true };
-  assert.ok(worstCaseMicroUsd("generation", video, 1) >= Math.round(65536 * 1.5));
+  assert.ok(worstCaseMicroUsd("generation", video, 1) >= Math.round(16384 * 1.5));
 });
 
 test("a long source_kind, which reaches the tutor prompt, is refused", () => {

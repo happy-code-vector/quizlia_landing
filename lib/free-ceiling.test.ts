@@ -12,7 +12,7 @@ function memoryStore(start = 0) {
   const totals = new Map<string, number>([["2026-12-24", start]]);
   const store: CeilingStore = {
     async update(day, next) {
-      const value = next(totals.get(day) ?? 0); // read and write with no gap, like a transaction
+      const value = next(totals.get(day) ?? 0, 0); // read and write with no gap, like a transaction
       if (value === null) return false;
       totals.set(day, value);
       return true;
@@ -25,13 +25,13 @@ const broken: CeilingStore = { update: async () => { throw new Error("store down
 test("a request just under or exactly at the daily total is allowed", async () => {
   for (const start of [LIMIT - 11 * CENT, LIMIT - 10 * CENT]) {
     const { store } = memoryStore(start);
-    assert.equal((await holdFreeSpend(false, 10 * CENT, store, AT)).ok, true);
+    assert.equal((await holdFreeSpend(false, 10 * CENT, "192.0.2.1", store, AT)).ok, true);
   }
 });
 
 test("a request over the daily total answers 429 budget_reached", async () => {
   const { store, total } = memoryStore(LIMIT - 10 * CENT + 1);
-  const refused = await holdFreeSpend(false, 10 * CENT, store, AT);
+  const refused = await holdFreeSpend(false, 10 * CENT, "192.0.2.1", store, AT);
   assert.deepEqual(refused, {
     ok: false,
     status: 429,
@@ -44,13 +44,13 @@ test("a request over the daily total answers 429 budget_reached", async () => {
 
 test("the reserve is corrected to the real cost, and kept when the cost is unknown", async () => {
   const { store, total } = memoryStore();
-  const known: any = await holdFreeSpend(false, 10 * CENT, store, AT);
+  const known: any = await holdFreeSpend(false, 10 * CENT, "192.0.2.1", store, AT);
   assert.equal(total(), 10 * CENT);
   known.hold.spent = 3000;
   await known.hold.settle();
   await known.hold.settle(); // a second call changes nothing
   assert.equal(total(), 3000);
-  const unknown: any = await holdFreeSpend(false, 10 * CENT, store, AT);
+  const unknown: any = await holdFreeSpend(false, 10 * CENT, "192.0.2.1", store, AT);
   unknown.hold.spent = null;
   await unknown.hold.settle();
   assert.equal(total(), 3000 + 10 * CENT);
@@ -58,23 +58,23 @@ test("the reserve is corrected to the real cost, and kept when the cost is unkno
 
 test("parallel requests cannot pass the total together", async () => {
   const { store } = memoryStore(LIMIT - 25 * CENT);
-  const results = await Promise.all(Array.from({ length: 5 }, () => holdFreeSpend(false, 10 * CENT, store, AT)));
+  const results = await Promise.all(Array.from({ length: 5 }, () => holdFreeSpend(false, 10 * CENT, "192.0.2.1", store, AT)));
   assert.equal(results.filter((r) => r.ok).length, 2);
 });
 
 test("store failure stops a free caller with 503 and lets a paying caller continue", async () => {
-  const free = await holdFreeSpend(false, CENT, broken, AT);
+  const free = await holdFreeSpend(false, CENT, "192.0.2.1", broken, AT);
   assert.equal(free.ok, false);
   assert.equal((free as any).status, 503);
   assert.equal((free as any).code, "budget_reached");
   assert.match((free as any).message, /briefly paused/);
-  assert.equal((await holdFreeSpend(true, CENT, broken, AT)).ok, true);
+  assert.equal((await holdFreeSpend(true, CENT, "192.0.2.1", broken, AT)).ok, true);
 });
 
 test("a failed correction keeps the reserve and does not throw", async () => {
   let calls = 0;
   const flaky: CeilingStore = { update: async () => { if (calls++) throw new Error("down"); return true; } };
-  const r: any = await holdFreeSpend(false, CENT, flaky, AT);
+  const r: any = await holdFreeSpend(false, CENT, "192.0.2.1", flaky, AT);
   r.hold.spent = 0;
   await r.hold.settle();
 });
@@ -82,9 +82,10 @@ test("a failed correction keeps the reserve and does not throw", async () => {
 test("FREE_DAILY_CEILING_CENTS changes the total", async () => {
   process.env.FREE_DAILY_CEILING_CENTS = "1";
   try {
+    // The store here counts no address part, so five fifths fill the total.
     const { store } = memoryStore();
-    assert.equal((await holdFreeSpend(false, CENT, store, AT)).ok, true);
-    assert.equal((await holdFreeSpend(false, 1, store, AT)).ok, false);
+    for (let i = 0; i < 5; i++) assert.equal((await holdFreeSpend(false, CENT / 5, "192.0.2.1", store, AT)).ok, true);
+    assert.equal((await holdFreeSpend(false, 1, "192.0.2.1", store, AT)).ok, false);
   } finally {
     delete process.env.FREE_DAILY_CEILING_CENTS;
   }

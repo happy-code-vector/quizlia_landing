@@ -12,6 +12,7 @@ import {
 import { canDeviceGenerate, meterDeviceGeneration, refundDeviceGeneration } from "@/lib/devices";
 import { getTranscript, youtubeVideoId } from "@/lib/transcript";
 import { timingLog } from "@/lib/timing";
+import { clientAddress } from "@/lib/client-address";
 import { holdFreeSpend, LOOKUP_MICRO_USD } from "@/lib/free-ceiling";
 import { microUsdFor } from "@/lib/request-limits";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
@@ -192,7 +193,7 @@ export async function POST(request: NextRequest) {
   if (!preQuota.ok) return error(preQuota.status, "quota", preQuota.message);
 
   const exempt = device ? Boolean(device.entitlement) : await isPayingAccount(accountToken, caller!.uid);
-  const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD);
+  const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD, clientAddress(request.headers));
   if (!lookup.ok) return error(lookup.status, lookup.code, lookup.message);
 
   const transcriptStartedAt = Date.now();
@@ -213,7 +214,8 @@ export async function POST(request: NextRequest) {
   // Reserve the worst case (two model tries) before the quota is counted.
   const reserved = await holdFreeSpend(
     exempt,
-    2 * microUsdFor(Math.min(transcript.text.length, MAX_TRANSCRIPT_CHARS), 4000)
+    2 * microUsdFor(Math.min(transcript.text.length, MAX_TRANSCRIPT_CHARS), 4000),
+    clientAddress(request.headers)
   );
   if (!reserved.ok) return error(reserved.status, reserved.code, reserved.message);
   const hold = reserved.hold;

@@ -3,11 +3,18 @@
 // changed in a transaction. The worst case is reserved before a paid call and
 // corrected to the real cost after it. Amounts are millionths of a dollar, so
 // a small call is not rounded up to a whole cent.
+//
+// One internet address may use at most ADDRESS_SHARE of the total. Its count
+// is a document under the day, named by an HMAC of the address with a random
+// salt that the day document holds. The address itself is never stored.
+import { createHmac, randomBytes } from "node:crypto";
 import { getAdminDb } from "@/lib/admin-firestore";
 import { sinkFromUsage, sinkMicroUsd, type CallUsage } from "@/lib/cost-log";
 
 const MICRO_PER_CENT = 10_000;
 const DEFAULT_CEILING_CENTS = 500;
+/** A school shares one address, so this is not lower. */
+export const ADDRESS_SHARE = 0.2;
 
 /** Reserve for one transcript or video-length lookup. The provider price is
  *  not recorded anywhere in this project, so this is set high on purpose. */
@@ -17,19 +24,27 @@ export const CEILING_MESSAGE = "Daily study limit reached. It resets at midnight
 export const PAUSED_MESSAGE = "Study generation is briefly paused for maintenance. Please try again soon.";
 
 export type CeilingStore = {
-  /** In one transaction: passes today's total to next, writes its answer.
-   *  null writes nothing and returns false. */
-  update(day: string, next: (spent: number) => number | null): Promise<boolean>;
+  /** In one transaction: passes today's total and this address's part of it
+   *  to next, and writes the new total; the address count moves by the same
+   *  amount. null writes nothing and returns false. */
+  update(day: string, next: (spent: number, mine: number) => number | null, address: string): Promise<boolean>;
 };
 
 const firestoreStore: CeilingStore = {
-  async update(day, next) {
+  async update(day, next, address) {
     const db = await getAdminDb();
     const ref = db.collection("freeSpend").doc(day);
     return db.runTransaction(async (tx) => {
-      const value = next(Number((await tx.get(ref)).data()?.microUsd) || 0);
+      // Both reads come before both writes, as Firestore requires.
+      const doc = (await tx.get(ref)).data();
+      const salt: string = doc?.salt || randomBytes(16).toString("hex");
+      const mineRef = ref.collection("addresses").doc(createHmac("sha256", salt).update(address).digest("hex"));
+      const spent = Number(doc?.microUsd) || 0;
+      const mine = Number((await tx.get(mineRef)).data()?.microUsd) || 0;
+      const value = next(spent, mine);
       if (value === null) return false;
-      tx.set(ref, { microUsd: value, updatedAt: new Date().toISOString() });
+      tx.set(ref, { microUsd: value, salt, updatedAt: new Date().toISOString() });
+      tx.set(mineRef, { microUsd: Math.max(0, mine + value - spent) });
       return true;
     });
   },
@@ -80,10 +95,11 @@ const nextMidnight = (at: Date) =>
   new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toISOString();
 
 /** Reserves worst before a paid call. An exempt (paying) caller never reads
- *  or writes the total. */
+ *  or writes the total. address comes from lib/client-address. */
 export async function holdFreeSpend(
   exempt: boolean,
   worst: number,
+  address: string,
   store: CeilingStore = firestoreStore,
   at = new Date()
 ): Promise<{ ok: true; hold: Hold } | CeilingRefusal> {
@@ -93,7 +109,12 @@ export async function holdFreeSpend(
     ({ ok: false, status, code: "budget_reached", message, resetAt: nextMidnight(at) });
   try {
     const limit = ceilingMicroUsd();
-    const reserved = await store.update(day, (spent) => (spent + worst > limit ? null : spent + worst));
+    const share = Math.floor(limit * ADDRESS_SHARE);
+    const reserved = await store.update(
+      day,
+      (spent, mine) => (spent + worst > limit || mine + worst > share ? null : spent + worst),
+      address
+    );
     if (!reserved) return refuse(429, CEILING_MESSAGE);
   } catch (err) {
     console.warn("[free-ceiling] reserve failed:", err);
@@ -108,7 +129,7 @@ export async function holdFreeSpend(
       const actual = hold.spent;
       if (actual === null) return;
       try {
-        await store.update(day, (spent) => Math.max(0, spent + actual - worst));
+        await store.update(day, (spent) => Math.max(0, spent + actual - worst), address);
       } catch (err) {
         console.warn("[free-ceiling] correction failed, reserve kept:", err);
       }

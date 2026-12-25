@@ -522,20 +522,17 @@ export async function generateCore(input: GenerateInput): Promise<GenerateResult
 
   // Try to parse as JSON (note/flashcard/quiz/study_pack all return JSON)
   const cleaned = cleanJSONString(output);
+  // The call is billed in both cases below, so both return its usage.
+  const billed = {
+    inTokens: usage.promptTokenCount ?? 0,
+    cachedTokens: 0,
+    outTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+    thoughtTokens: usage.thoughtsTokenCount ?? 0,
+  };
   try {
-    const parsed = JSON.parse(cleaned);
-    return {
-      ok: true,
-      data: withCleanQuizzes(parsed),
-      usage: {
-        inTokens: usage.promptTokenCount ?? 0,
-        cachedTokens: 0,
-        outTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
-        thoughtTokens: usage.thoughtsTokenCount ?? 0,
-      },
-    };
+    return { ok: true, data: withCleanQuizzes(JSON.parse(cleaned)), usage: billed };
   } catch {
     // Some responses may be plain text — return as-is
-    return { ok: true, data: { text: cleaned } };
+    return { ok: true, data: { text: cleaned }, usage: billed };
   }
 }

@@ -6,7 +6,7 @@
 //     (the apps cap scans at 5,500,000 base64 characters, Netlify at ~6 MB).
 //   chat: the apps send up to 200,000 characters of source text.
 //   maxOutputTokens 65,536: the apps ask for this for PDF and video.
-import { MODEL_PRICES } from "@/lib/budget";
+import { MODEL_PRICES, RESERVE_OUTPUT_TOKENS } from "@/lib/budget";
 import { fileDataEstimateTokens } from "@/lib/file-estimate";
 
 const MAX_TEXT = 250_000;
@@ -28,16 +28,30 @@ const FILE_TOO_LARGE = "This file is too large. Try fewer pages or a smaller fil
 /** The inline data of an old-shape body, and the JSON length of the rest. */
 function measureContents(contents: unknown[]) {
   const files: number[] = [];
+  const inline: { mimeType: unknown; data: unknown }[] = [];
   let uris = 0;
   const text = JSON.stringify(contents, (key, value) => {
     if ((key === "inlineData" || key === "inline_data") && value) {
       files.push(String(value.data ?? "").length);
+      inline.push({ mimeType: value.mimeType ?? value.mime_type, data: value.data });
       return undefined;
     }
     if ((key === "fileData" || key === "file_data") && value) uris += 1;
     return value;
   }).length;
-  return { text, files, uris };
+  return { text, files, uris, textBytes: textFileBytes(inline) };
+}
+
+/** The decoded size of the inline text/* files. The model reads them as text,
+ *  so the text limit applies to them, not the file limit. */
+function textFileBytes(files: { mimeType: unknown; data: unknown }[]): number {
+  return files
+    .filter((f) => /^\s*text\//i.test(String(f.mimeType ?? "")))
+    .reduce((sum, f) => sum + Buffer.byteLength(String(f.data ?? ""), "base64"), 0);
+}
+
+export function textFileProblem(mimeType: unknown, fileData: unknown): string | null {
+  return textFileBytes([{ mimeType, data: fileData }]) > MAX_TEXT ? TEXT_TOO_LONG : null;
 }
 
 /** A message for the user when the request is over a limit, else null. The
@@ -54,12 +68,14 @@ export function sizeProblem(purpose: string, body: any): string | null {
   // The apps send "note", "transcript" or "exam_lens"; it goes into a prompt.
   if (typeof body.source_kind === "string" && body.source_kind.length > 100) return TEXT_TOO_LONG;
   if (body.history != null && JSON.stringify(body.history).length > MAX_HISTORY) return TEXT_TOO_LONG;
+  if (textFileProblem(body.mimeType, body.fileData)) return TEXT_TOO_LONG;
   if ((body.fileData?.length ?? 0) > MAX_FILE) return FILE_TOO_LARGE;
   if (body.contents != null) {
     if (!Array.isArray(body.contents)) return "The request is not readable.";
     // Chat and onboarding: one limit for text and files together, as before.
     if (purpose !== "generation") return JSON.stringify(body.contents).length > MAX_TEXT ? TEXT_TOO_LONG : null;
-    const { text, files } = measureContents(body.contents);
+    const { text, files, textBytes } = measureContents(body.contents);
+    if (textBytes > MAX_TEXT) return TEXT_TOO_LONG;
     if (text > MAX_OLD_GENERATION_TEXT) return TEXT_TOO_LONG;
     if (files.reduce((sum, n) => sum + n, 0) > MAX_FILE) return FILE_TOO_LARGE;
   }
@@ -97,8 +113,10 @@ export function microUsdFor(inTokens: number, outTokens: number): number {
 
 export const fileTokens = (base64Length: number) => (base64Length ? fileDataEstimateTokens(base64Length) : 0);
 
-/** The most one iOS proxy request can cost. sourceChars is the length of the
- *  transcript or web page the server read, when it read one. */
+/** The reserve for one iOS proxy request. Input is counted in full; output as
+ *  RESERVE_OUTPUT_TOKENS per model call, not the output cap: the correction
+ *  after the call records the real cost when it is higher. sourceChars is the
+ *  length of the transcript or web page the server read, when it read one. */
 export function worstCaseMicroUsd(purpose: string, body: any, sourceChars: number): number {
   const shape = requestShape(purpose, body);
   if (shape === "tutor") {
@@ -110,10 +128,11 @@ export function worstCaseMicroUsd(purpose: string, body: any, sourceChars: numbe
   if (shape === "proxy") {
     const { text, files, uris } = measureContents(Array.isArray(body?.contents) ? body.contents : []);
     const input = text + files.reduce((sum, n) => sum + fileTokens(n), 0) + uris * FILE_URI_TOKENS;
-    return microUsdFor(input, safeGenerationConfig(purpose, body?.generationConfig).maxOutputTokens as number);
+    const cap = safeGenerationConfig(purpose, body?.generationConfig).maxOutputTokens as number;
+    return microUsdFor(input, Math.min(cap, RESERVE_OUTPUT_TOKENS));
   }
   const input = Math.max(sourceChars, body.content.length) + fileTokens(body.fileData?.length ?? 0);
-  // A streamed study pack is three calls of up to 16,384 output tokens each.
-  if (body.stream === true && body.type === "study_pack" && !body.fileData) return 3 * microUsdFor(input, 16_384);
-  return microUsdFor(input, MAX_OUTPUT.generation);
+  // A streamed study pack is three model calls.
+  const calls = body.stream === true && body.type === "study_pack" && !body.fileData ? 3 : 1;
+  return calls * microUsdFor(input, RESERVE_OUTPUT_TOKENS);
 }

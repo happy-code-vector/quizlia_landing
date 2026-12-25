@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { chatCore } from "@/lib/chat-core";
 import { isPayingAccount, meterChat, refundAccountChat } from "@/lib/quota";
+import { clientAddress } from "@/lib/client-address";
 import { holdFreeSpend, spentMicroUsd } from "@/lib/free-ceiling";
 import { microUsdFor } from "@/lib/request-limits";
 import { resolveCaller } from "@/lib/token-verify";
@@ -42,7 +43,11 @@ export async function POST(request: NextRequest) {
 
     // Callers without a paid budget share one daily total.
     const exempt = await isPayingAccount(authHeader.slice(7), caller.uid);
-    const reserved = await holdFreeSpend(exempt, microUsdFor(question.length + context.length, 2048));
+    const reserved = await holdFreeSpend(
+      exempt,
+      microUsdFor(question.length + context.length, 2048),
+      clientAddress(request.headers)
+    );
     if (!reserved.ok) {
       return NextResponse.json(
         { error: reserved.message, code: reserved.code, resetAt: reserved.resetAt },

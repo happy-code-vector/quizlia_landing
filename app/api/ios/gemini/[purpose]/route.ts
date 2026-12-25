@@ -17,6 +17,7 @@ import { youtubeVideoId, getVideoDurationSeconds, getTranscript } from "@/lib/tr
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
 import { sizeProblem, safeGenerationConfig, worstCaseMicroUsd, requestShape } from "@/lib/request-limits";
+import { clientAddress } from "@/lib/client-address";
 import { holdFreeSpend, spentMicroUsd, refusedUpstream, LOOKUP_MICRO_USD, type CeilingRefusal } from "@/lib/free-ceiling";
 import { getCachedStudyPack, getCachedStudyPackForLink, cacheFreshStudyPack, type FetchedSource } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
@@ -150,7 +151,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       if (preErr) return preErr;
       const videoId = youtubeVideoId(uri);
       if (videoId) {
-        const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD);
+        const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD, clientAddress(request.headers));
         if (!lookup.ok) return refusedByCeiling(lookup);
         const duration = await getVideoDurationSeconds(videoId);
         if (duration !== null && duration > MAX_VIDEO_SECONDS) {
@@ -235,7 +236,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     // New-shape cost guard is the transcript itself (generateCore caps its
     // length) — no duration lookup here. The old-shape loop above keeps its
     // duration check: those bodies can carry real video URIs.
-    const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD);
+    const lookup = await holdFreeSpend(exempt, LOOKUP_MICRO_USD, clientAddress(request.headers));
     if (!lookup.ok) return refusedByCeiling(lookup);
     const preTranscript = await getTranscript(preVideoId);
     if (!preTranscript) {
@@ -298,7 +299,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
 
   // Reserve the worst case before the user's quota is counted or a model runs.
   const sourceChars = sourceEstVideoId ? 120_000 : String(generationContent ?? "").length;
-  const reserved = await holdFreeSpend(exempt, worstCaseMicroUsd(purpose, body, sourceChars));
+  const reserved = await holdFreeSpend(
+    exempt,
+    worstCaseMicroUsd(purpose, body, sourceChars),
+    clientAddress(request.headers)
+  );
   if (!reserved.ok) return refusedByCeiling(reserved);
   const hold = reserved.hold;
   let streaming = false; // the stream settles its own reserve

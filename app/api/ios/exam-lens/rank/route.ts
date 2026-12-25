@@ -102,6 +102,7 @@ async function accountPlan(uid: string): Promise<{ plan: PlanKind; admin: boolea
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
 import { newUsageSink, sinkMicroUsd, recordCostAggregate } from "@/lib/cost-log";
+import { clientAddress } from "@/lib/client-address";
 import { holdFreeSpend } from "@/lib/free-ceiling";
 import { microUsdFor } from "@/lib/request-limits";
 
@@ -190,7 +191,8 @@ export async function POST(request: NextRequest) {
   const exempt = admin || Boolean(device?.entitlement) || paidAccount;
   const reserved = await holdFreeSpend(
     exempt,
-    2 * microUsdFor(sentences.reduce((n, s) => n + s.t.length, 0), 400)
+    2 * microUsdFor(sentences.reduce((n, s) => n + s.t.length, 0), 400),
+    clientAddress(request.headers)
   );
   if (!reserved.ok) {
     return errorResponse(reserved.status, reserved.code, reserved.message, { resetAt: reserved.resetAt });
