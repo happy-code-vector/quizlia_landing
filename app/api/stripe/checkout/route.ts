@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { verifyIdToken } from "@/lib/token-verify";
 import { getAdminDb } from "@/lib/admin-firestore";
 import { isSubscriptionEntryActive, type SubscriptionEntry } from "@/lib/quota";
+import { SUPPORT_EMAIL } from "@/lib/support";
 
 export const dynamic = 'force-dynamic';
 
@@ -100,7 +101,7 @@ export async function POST(request: NextRequest) {
     );
     if (hasActive) {
       return NextResponse.json(
-        { error: "You already have an active subscription. To change plans, email hello@quizliai.com.", support: true },
+        { error: `You already have an active subscription. To change plans, email ${SUPPORT_EMAIL}.`, support: true },
         { status: 409 }
       );
     }

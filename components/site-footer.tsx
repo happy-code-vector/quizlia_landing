@@ -52,6 +52,7 @@ export function SiteFooter() {
 
         <Column title="Company">
           <li><Link href="/#about" className={linkClass}>About</Link></li>
+          <li><Link href="/support" prefetch={false} className={linkClass}>Support</Link></li>
           <li><a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>Help: {SUPPORT_EMAIL}</a></li>
         </Column>
 

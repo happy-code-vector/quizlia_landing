@@ -2,12 +2,14 @@ import type { Metadata } from "next"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { DesktopQrRail } from "@/components/app-qr"
+import { SUPPORT_EMAIL } from "@/lib/support"
 
 // Replaces the Google Site at sites.google.com/view/quizliai-terms (effective
 // 2025-08-30). Every promise here must match what the iOS app and this site
 // actually do; change the code first, then this page.
 const URL = "https://www.quizliai.com/terms"
-const CONTACT_EMAIL = "ahmad@foodpic.app"
+const CONTACT_EMAIL = SUPPORT_EMAIL
+// Rename to GradeBestie: set this to the day the new name goes live.
 const EFFECTIVE_DATE = "December 6, 2026"
 
 export const metadata: Metadata = {
