@@ -37,6 +37,8 @@ const notes = { type: "study_pack", content: "Cells are the unit of life. ".repe
 const youtube = (id: string) => ({ type: "study_pack", content: `https://youtu.be/${id}`, mimeType: "video/youtube" });
 const day = () => new Date().toISOString().split("T")[0];
 const total = () => docs.get(`freeSpend/${day()}`)?.microUsd ?? 0;
+const addressTotal = () =>
+  [...docs].filter(([k]) => k.startsWith(`freeSpend/${day()}/addresses/`)).reduce((sum, [, v]) => sum + v.microUsd, 0);
 const cached = () => [...docs.keys()].filter((k) => k.startsWith("generationCache/"));
 const freeUsed = (path: string) => docs.get(path)?.freeUsed === true;
 const paidDevice = (id: string) =>
@@ -94,9 +96,13 @@ test("6 parallel first requests from a free account give one study set", async (
 
 test("video A, A again with a failure, then video B: B is refused", async () => {
   const who = { device: "device-ab-0001" };
-  assert.equal((await video(vid(3), who)).status, 200);
+  const first = await video(vid(3), who);
+  assert.equal(first.status, 200);
+  // A again while the model fails: the saved answer, with no model call.
   fake.model = "http500";
-  await video(vid(3), who);
+  const calls = fake.modelCalls;
+  const again = await video(vid(3), who);
+  assert.deepEqual([again.status, fake.modelCalls], [200, calls]);
   fake.model = "ok";
   assert.equal((await video(vid(4), who)).status, 429);
 });
@@ -113,18 +119,19 @@ for (const [label, who, other, path] of [
     assert.equal(again.status, 200);
     assert.deepEqual(again.json, first.json);
     assert.deepEqual({ calls: fake.modelCalls, lookups: fake.lookups, total: total(), doc: JSON.stringify(docs.get(path)) }, before);
-    assert.deepEqual(cached(), []);
-    // A day later the saved answer is gone.
-    const key = [...docs.keys()].find((k) => k.startsWith("videoAnswers/"))!;
-    docs.set(key, { ...docs.get(key), expiresAt: new Date(Date.now() - 1000) });
-    assert.equal((await video(vid(5), who, { goal: "exam", audience: "student" })).status, 429);
-    // Another goal is another request.
-    assert.equal((await video(vid(5), who, { goal: "other" })).status, 429);
+    // Another goal or audience is another request: the free note is used.
+    assert.equal((await video(vid(5), who, { goal: "other", audience: "student" })).status, 429);
+    assert.equal((await video(vid(5), who, { goal: "exam", audience: "parent" })).status, 429);
     // Another caller gets no saved answer: their own note is made and charged.
     const theirs = await video(vid(5), other, { goal: "exam", audience: "student" });
     assert.equal(theirs.status, 200);
     assert.equal(fake.modelCalls, before.calls + 1);
     assert.deepEqual(cached(), []);
+    // A day later the first caller's saved answer is gone.
+    for (const [key, value] of docs) {
+      if (key.startsWith("videoAnswers/")) docs.set(key, { ...value, expiresAt: new Date(Date.now() - 1000) });
+    }
+    assert.equal((await video(vid(5), who, { goal: "exam", audience: "student" })).status, 429);
   });
 }
 
@@ -191,6 +198,8 @@ test("30 parallel normal notes from different addresses: no false 429", async ()
     Array.from({ length: 30 }, (_, i) => proxy(youtube(vid(300 + i)), { device: `device-par-${i}xx`, ip: `192.0.2.${i + 1}` }))
   );
   assert.deepEqual(all.map((r) => r.status), Array(30).fill(200));
+  // The address counts were corrected with the total.
+  assert.equal(addressTotal(), total());
 });
 
 test("an answer larger than the reserve: the total holds the real cost", async () => {
@@ -203,6 +212,7 @@ test("a non-JSON answer: the total holds the real cost", async () => {
   fake.model = "notJson";
   assert.equal((await proxy(notes, { device: "device-nojson-1" })).status, 200);
   assert.equal(total(), Math.round(TOKENS.in * 0.25 + TOKENS.out * 1.5));
+  assert.equal(addressTotal(), total());
 });
 
 for (const [route, path, run] of [
