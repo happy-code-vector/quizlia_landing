@@ -144,6 +144,8 @@ export interface Profile {
   id: number;
   name: string;
   type: string;
+  kind?: "adult" | "child";
+  origin?: "ios" | "web";
   avatar: string;
   email?: string;
   gradeLevel?: string;

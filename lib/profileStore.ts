@@ -11,8 +11,28 @@ export type ProfileKind = "student" | "parent";
 export const FAMILY_KID_LIMIT = 4;
 export const GUEST_DEFAULT_NAME = "Student";
 
+export const CHILD_UPGRADE_TITLE = "Ask a grown-up";
+export const CHILD_UPGRADE_BODY =
+  "Ask a parent or guardian to manage plans or add more study sets from their profile.";
+
 export function isParent(p: { type?: string }): boolean {
   return p.type === "parent";
+}
+
+/** True when the active profile represents a child who must never see prices,
+ *  upgrade prompts, billing controls, or /note/pricing links. */
+export function isChildProfile(
+  p: { type?: string; kind?: string; origin?: string; isGuestDefault?: boolean } | null | undefined,
+  allProfiles?: ReadonlyArray<{ type?: string }>
+): boolean {
+  if (!p) return false;
+  const t = (p.type ?? "").trim().toLowerCase();
+  if (t === "child") return true;
+  if (p.origin === "ios" && p.kind === "child") return true;
+  if (t === "student" && !p.isGuestDefault && allProfiles && allProfiles.some(isParent)) {
+    return true;
+  }
+  return false;
 }
 
 export function readProfiles(): Profile[] {

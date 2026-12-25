@@ -100,6 +100,7 @@ export async function getProfilesFromFirebase(email: string): Promise<any[]> {
         remoteId: doc.id,
         name: data.name,
         type: data.type ?? (data.kind === "child" ? "student" : "parent"),
+        kind: data.kind ?? (data.type === "parent" ? "adult" : "child"),
         avatar: data.avatar || data.avatarWeb || "avatar-1",
         gradeLevel: data.gradeLevel ?? null,
         educationStatus: data.educationStatus ?? null,

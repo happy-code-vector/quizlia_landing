@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { Check, ChevronRight, Mail, Plus, Repeat } from "lucide-react";
 import type { Profile } from "@/lib/types";
-import { kindLabel } from "@/lib/profileStore";
+import { isChildProfile, kindLabel } from "@/lib/profileStore";
 import { AppShell, type ShellFolder } from "@/components/app/shell/AppShell";
 import { ThemeSegmented } from "@/components/app/ThemeSegmented";
 import { CardDialog } from "@/components/app/CardDialog";
@@ -58,6 +58,7 @@ export function SettingsView({
   const accountDeleteRef = useRef<HTMLButtonElement>(null);
   const [signingOut, setSigningOut] = useState(false);
   const deleteRef = useRef<HTMLButtonElement>(null);
+  const child = isChildProfile(profile, profiles);
 
   return (
     <AppShell profile={profile} family="people" folders={folders} hideUsage={hideUsage}>
@@ -85,9 +86,11 @@ export function SettingsView({
               <RowLink href="/note/profile-selection" icon={<Repeat aria-hidden="true" strokeWidth={1.75} className="size-5" />}>
                 Switch profile
               </RowLink>
-              <RowLink href="/note/create-profile?add=1" icon={<Plus aria-hidden="true" strokeWidth={1.75} className="size-5" />}>
-                Add a profile
-              </RowLink>
+              {!child && (
+                <RowLink href="/note/create-profile?add=1" icon={<Plus aria-hidden="true" strokeWidth={1.75} className="size-5" />}>
+                  Add a profile
+                </RowLink>
+              )}
             </ul>
           </Section>
 
@@ -101,39 +104,41 @@ export function SettingsView({
             </div>
           </Section>
 
-          <Section id="plan" title="Plan">
-            <div className="flex flex-col gap-1">
-              <p className="text-title3 font-semibold text-label">{plan.name}</p>
-              <p className="text-subheadline text-supporting">
-                {plan.paid && plan.renewsOn
-                  ? <>Active until <span className="tabular">{formatDate(plan.renewsOn)}</span></>
-                  : plan.paid ? "Active" : "One free note to try QuizliAI."}
-              </p>
-            </div>
+          {!child && (
+            <Section id="plan" title="Plan">
+              <div className="flex flex-col gap-1">
+                <p className="text-title3 font-semibold text-label">{plan.name}</p>
+                <p className="text-subheadline text-supporting">
+                  {plan.paid && plan.renewsOn
+                    ? <>Active until <span className="tabular">{formatDate(plan.renewsOn)}</span></>
+                    : plan.paid ? "Active" : "One free note to try QuizliAI."}
+                </p>
+              </div>
 
-            <Usage usage={plan.usage} />
+              <Usage usage={plan.usage} />
 
-            <ul aria-label={`${plan.name} includes`} className="flex flex-col gap-2">
-              {plan.features.map((f) => (
-                <li key={f} className="flex items-start gap-2 text-subheadline text-label">
-                  <Check aria-hidden="true" strokeWidth={2} className="mt-0.5 size-4 shrink-0 text-success" />
-                  {f}
-                </li>
-              ))}
-            </ul>
+              <ul aria-label={`${plan.name} includes`} className="flex flex-col gap-2">
+                {plan.features.map((f) => (
+                  <li key={f} className="flex items-start gap-2 text-subheadline text-label">
+                    <Check aria-hidden="true" strokeWidth={2} className="mt-0.5 size-4 shrink-0 text-success" />
+                    {f}
+                  </li>
+                ))}
+              </ul>
 
-            <Button asChild variant="secondary" className="self-start">
-              <Link href="/note/pricing">{plan.paid ? "See all plans" : "See plans"}</Link>
-            </Button>
+              <Button asChild variant="secondary" className="self-start">
+                <Link href="/note/pricing">{plan.paid ? "See all plans" : "See plans"}</Link>
+              </Button>
 
-            <div className="border-t border-divider pt-5">{promo}</div>
+              <div className="border-t border-divider pt-5">{promo}</div>
 
-            {plan.paid && (
-              <p className="text-subheadline text-supporting">
-                To cancel or change your plan, email <a className="font-semibold text-rust underline underline-offset-4" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
-              </p>
-            )}
-          </Section>
+              {plan.paid && (
+                <p className="text-subheadline text-supporting">
+                  To cancel or change your plan, email <a className="font-semibold text-rust underline underline-offset-4" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+                </p>
+              )}
+            </Section>
+          )}
 
           <Section id="account" title="Account">
             {account ? (
