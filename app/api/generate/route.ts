@@ -3,7 +3,7 @@ import { canGenerate, meterGeneration, refundAccountGeneration, type PlanKind } 
 import { resolveCaller } from "@/lib/token-verify";
 import { generateCore } from "@/lib/generate-core";
 import { youtubeVideoId, getTranscript } from "@/lib/transcript";
-import { getCachedStudyPack, getCachedStudyPackForLink, putCachedStudyPackForLink } from "@/lib/pack-cache";
+import { getCachedStudyPack, getCachedStudyPackForLink, cacheFreshStudyPack, type FetchedSource } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
@@ -109,6 +109,7 @@ export async function POST(request: NextRequest) {
         ? content.replace("Analyze the following link: ", "").trim()
         : null;
 
+    let fetched: FetchedSource = null; // what the server read; keys the cache
     if (youtubeUrl) {
       const videoId = youtubeVideoId(youtubeUrl);
       if (videoId) {
@@ -143,6 +144,7 @@ export async function POST(request: NextRequest) {
             { status: 422 }
           );
         }
+        fetched = { videoId };
       }
     }
 
@@ -183,6 +185,7 @@ export async function POST(request: NextRequest) {
         );
       }
       pageContent = source.content;
+      fetched = { url: source.url };
     }
 
     // Server-side quota gate. The web sends one study_pack request per
@@ -337,14 +340,8 @@ export async function POST(request: NextRequest) {
         );
       }
       // Item 9 + dedupe spec §3: cache validated packs for the next caller
-      // of the same link — video id or normalized URL. No-ops for non-link
-      // text (studyPackLinkKey returns null). Never throws.
-      const linkSource =
-        youtubeUrl ??
-        (typeof content === "string"
-          ? content.replace(/^Analyze the following link:\s*/i, "").trim()
-          : "");
-      if (linkSource) await putCachedStudyPackForLink(linkSource, { note, flashcards, quizzes });
+      // of the same link. Never throws.
+      await cacheFreshStudyPack(body, fetched, { note, flashcards, quizzes });
       return NextResponse.json({
         success: true,
         data: { note, flashcards, quizzes }

@@ -194,14 +194,27 @@ export type LinkSource =
   | { kind: "none" }
   | { kind: "youtube"; url: string }
   | { kind: "unreadable" }
-  | { kind: "page"; content: string };
+  | { kind: "page"; content: string; url: string };
 
 /** What a plain-text request really asks for. "page" carries the content to
- *  generate from; callers keep the original link for the cache key. */
-export async function resolveLinkSource(content: string): Promise<LinkSource> {
+ *  generate from and the address that was read, which the cache key uses.
+ *  The #fragment is not part of that address: the server never sends it, so
+ *  the model must not see it either. */
+export async function resolveLinkSource(
+  content: string,
+  read: (url: string) => Promise<string | null> = readWebPage
+): Promise<LinkSource> {
   const link = linkFromContent(content);
   if (!link) return { kind: "none" };
   if (extractYouTubeId(link)) return { kind: "youtube", url: link };
-  const text = await readWebPage(link);
-  return text ? { kind: "page", content: `Web page: ${link}\n\n${text}` } : { kind: "unreadable" };
+  let url: string;
+  try {
+    const parsed = new URL(link);
+    parsed.hash = "";
+    url = parsed.href;
+  } catch {
+    return { kind: "unreadable" };
+  }
+  const text = await read(url);
+  return text ? { kind: "page", content: `Web page: ${url}\n\n${text}`, url } : { kind: "unreadable" };
 }

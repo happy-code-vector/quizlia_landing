@@ -16,7 +16,7 @@ import { FREE_TEXT_FORMAT_CONTRACT, JSON_FORMAT_CONTRACT } from "@/lib/format-co
 import { youtubeVideoId, getVideoDurationSeconds, getTranscript } from "@/lib/transcript";
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
-import { getCachedStudyPack, getCachedStudyPackForLink, putCachedStudyPack, putCachedStudyPackForLink } from "@/lib/pack-cache";
+import { getCachedStudyPack, getCachedStudyPackForLink, cacheFreshStudyPack, type FetchedSource } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS, type BudgetPlan } from "@/lib/budget";
 import { fileDataEstimateTokens } from "@/lib/file-estimate";
@@ -176,6 +176,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   let sourceEstTokens = Math.ceil((body.content?.length ?? 0) / 4)
     + (body.fileData ? fileDataEstimateTokens(body.fileData.length) : 0);
   let sourceEstVideoId: string | null = null;
+  let fetchedPage: FetchedSource = null; // the web page the server read
 
   // Pre-metering YouTube validation: a caption-less or over-60-min
   // video must not burn a credit (same guard as /api/generate 65e568d).
@@ -270,6 +271,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       );
     }
     generationContent = source.content;
+    fetchedPage = { url: source.url };
     sourceEstTokens = Math.ceil(source.content.length / 4);
   }
 
@@ -311,6 +313,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       };
     }
   }
+
+  // What the server read; only this can key a shared cache entry.
+  const fetchedSource: FetchedSource = sourceEstVideoId ? { videoId: sourceEstVideoId } : fetchedPage;
 
   if (isNewShape) {
     // Margin floor (items 22-24): paid callers get the dollar budget —
@@ -386,16 +391,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
             for (const p of parts) {
               controller.enqueue(encoder.encode(JSON.stringify(p) + "\n"));
             }
-            if (pack.note && sourceEstVideoId) {
-              await putCachedStudyPack(sourceEstVideoId, pack);
-            }
-            // Dedupe spec §3: streamed website-link packs cache too — the
-            // write above covers video/youtube only. Non-link text no-ops
-            // inside putCachedStudyPackForLink.
-            if (pack.note && typeof body.content === "string" && body.mimeType !== "video/youtube") {
-              const streamLink = body.content.replace(/^Analyze the following link:\s*/i, "").trim();
-              if (streamLink) await putCachedStudyPackForLink(streamLink, pack);
-            }
+            if (pack.note) await cacheFreshStudyPack(body, fetchedSource, pack);
             // Streamed packs (3 model calls) record their REAL usage, measured
             // by the sink. The old code recorded a worst-case 65,536 output
             // tokens (10 cents) per pack; real packs cost ~0.3 cents, so that
@@ -492,12 +488,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       estimated: !result.usage,
     });
     // Item 9 + dedupe spec §3: cache fresh study packs (validated shape
-    // only) for the next caller of the same link — video id or normalized
-    // URL. No-ops for non-link text. Never throws.
-    if (body.type === "study_pack" && result.data?.note && typeof body.content === "string") {
-      const linkSource = body.content.replace(/^Analyze the following link:\s*/i, "").trim();
-      if (linkSource) await putCachedStudyPackForLink(linkSource, result.data);
-    }
+    // only) for the next caller of the same link. Never throws.
+    if (result.data?.note) await cacheFreshStudyPack(body, fetchedSource, result.data);
     return NextResponse.json(result.data);
   }
 
