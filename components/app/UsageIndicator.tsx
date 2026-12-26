@@ -4,13 +4,16 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Crown } from "lucide-react";
 import { canGenerate, isPaidSubscription } from "@/lib/subscription";
+import { isChildProfile, readCurrentProfile, readProfiles } from "@/lib/profileStore";
 
 interface UsageIndicatorProps {
   profileId: number;
+  profile?: { type?: string; kind?: string; origin?: string; isGuestDefault?: boolean } | null;
+  isChild?: boolean;
   onUpgradeClick?: () => void;
 }
 
-export function UsageIndicator({ profileId, onUpgradeClick }: UsageIndicatorProps) {
+export function UsageIndicator({ profileId, profile, isChild, onUpgradeClick }: UsageIndicatorProps) {
   const [usage, setUsage] = useState({ allowed: true, remaining: 1, limit: 1 });
   const [isPro, setIsPro] = useState(false);
 
@@ -25,11 +28,18 @@ export function UsageIndicator({ profileId, onUpgradeClick }: UsageIndicatorProp
     return () => clearInterval(interval);
   }, [profileId]);
 
+  const child =
+    isChild ??
+    isChildProfile(
+      profile ?? (typeof window !== "undefined" ? readCurrentProfile() : null),
+      typeof window !== "undefined" ? readProfiles() : undefined
+    );
+
   if (isPro) {
     return (
       <div className="ds-card flex items-center gap-2 rounded-[0.875rem] px-3 py-2">
         <Crown aria-hidden="true" strokeWidth={1.75} className="size-4 text-rust" />
-        <span className="text-subheadline font-semibold">Pro</span>
+        <span className="text-subheadline font-semibold">{child ? "Active" : "Pro"}</span>
       </div>
     );
   }
@@ -37,7 +47,9 @@ export function UsageIndicator({ profileId, onUpgradeClick }: UsageIndicatorProp
   const used = usage.limit > 0 ? Math.min(100, ((usage.limit - usage.remaining) / usage.limit) * 100) : 0;
   const isEmpty = usage.remaining <= 0;
   const label = isEmpty
-    ? "No free notes left"
+    ? child
+      ? "Ask a grown-up for more notes"
+      : "No free notes left"
     : `${usage.remaining} of ${usage.limit} ${usage.limit === 1 ? "free note" : "free notes"} left`;
   const upgradeClass = "text-footnote font-semibold text-rust hover:underline";
 
@@ -45,10 +57,12 @@ export function UsageIndicator({ profileId, onUpgradeClick }: UsageIndicatorProp
     <div className="ds-card flex flex-col gap-2 rounded-[0.875rem] p-3">
       <div className="flex items-baseline justify-between gap-2">
         <span className="tabular text-footnote text-supporting">{label}</span>
-        {onUpgradeClick ? (
-          <button type="button" onClick={onUpgradeClick} className={upgradeClass}>Upgrade</button>
-        ) : (
-          <Link href="/note/pricing" className={upgradeClass}>Upgrade</Link>
+        {!child && (
+          onUpgradeClick ? (
+            <button type="button" onClick={onUpgradeClick} className={upgradeClass}>Upgrade</button>
+          ) : (
+            <Link href="/note/pricing" className={upgradeClass}>Upgrade</Link>
+          )
         )}
       </div>
       <div

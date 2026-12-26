@@ -20,7 +20,7 @@ const GEMINI_API_URL =
 
 export type ChatResult =
   | { ok: true; answer: string; usage?: { inTokens: number; cachedTokens: number; outTokens: number; thoughtTokens?: number } }
-  | { ok: false; status: number; message: string };
+  | { ok: false; status: number; message: string; unbilled?: boolean; usage?: { inTokens: number; cachedTokens: number; outTokens: number; thoughtTokens?: number } };
 
 /** Web note chat. `profile` "child" (a student profile on the web) adds the same
  *  kid-safe rules the iOS tutor uses (TUTOR_ROLE_CHILD), chosen from the profile kind
@@ -67,13 +67,23 @@ ${FREE_TEXT_FORMAT_CONTRACT}`;
   });
 
   if (!response.ok) {
-    return { ok: false, status: 500, message: "Failed to generate response" };
+    return { ok: false, status: 500, message: "Failed to generate response", unbilled: true };
   }
 
   const data = await response.json();
   const output = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
   if (!output) {
-    return { ok: false, status: 500, message: "No output from model" };
+    const empty = data.usageMetadata ?? {};
+    return {
+      ok: false,
+      status: 500,
+      message: "No output from model",
+      usage: {
+        inTokens: empty.promptTokenCount ?? 0,
+        cachedTokens: 0,
+        outTokens: (empty.candidatesTokenCount ?? 0) + (empty.thoughtsTokenCount ?? 0),
+      },
+    };
   }
   const u = data.usageMetadata ?? {};
 
@@ -180,13 +190,23 @@ export async function tutorCore(input: TutorInput): Promise<ChatResult> {
 
   if (!response.ok) {
     console.error("tutorCore: Gemini error:", response.status, (await response.text()).slice(0, 200));
-    return { ok: false, status: 500, message: "Failed to generate response" };
+    return { ok: false, status: 500, message: "Failed to generate response", unbilled: true };
   }
 
   const data = await response.json();
   const output = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
   if (!output) {
-    return { ok: false, status: 500, message: "No output from model" };
+    const empty = data.usageMetadata ?? {};
+    return {
+      ok: false,
+      status: 500,
+      message: "No output from model",
+      usage: {
+        inTokens: empty.promptTokenCount ?? 0,
+        cachedTokens: 0,
+        outTokens: (empty.candidatesTokenCount ?? 0) + (empty.thoughtsTokenCount ?? 0),
+      },
+    };
   }
   const usage = data.usageMetadata ?? {};
   timingLog("chat", {

@@ -21,6 +21,9 @@ export interface ShellProfile {
   id: number;
   name: string;
   type?: string;
+  kind?: "adult" | "child";
+  origin?: "ios" | "web";
+  isGuestDefault?: boolean;
   avatar?: string;
 }
 
@@ -340,7 +343,7 @@ function NavBody({ expanded, pathname, profile, initial, folders, hideUsage, sig
         )}
         {!hideUsage && profile && (
           <div className={showBlock}>
-            <div className="w-full"><UsageIndicator profileId={profile.id} /></div>
+            <div className="w-full"><UsageIndicator profileId={profile.id} profile={profile} /></div>
           </div>
         )}
         {signInHref && (

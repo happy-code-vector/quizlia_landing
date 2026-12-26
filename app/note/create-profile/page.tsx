@@ -18,6 +18,7 @@ export default function CreateProfilePage() {
   const { user, loading: authLoading } = useAuth();
 
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [currentProfile, setCurrentProfileState] = useState<Profile | null>(null);
   const [maxProfiles, setMaxProfiles] = useState(1);
   const [initialKind, setInitialKind] = useState<ProfileKind>("student");
 
@@ -26,7 +27,8 @@ export default function CreateProfilePage() {
     const params = new URLSearchParams(window.location.search);
     const kindParam: ProfileKind = params.get("kind") === "parent" ? "parent" : "student";
     const list = readProfiles();
-    let max = getMaxProfiles(readCurrentProfile()?.id ?? 0);
+    const active = readCurrentProfile();
+    let max = getMaxProfiles(active?.id ?? 0);
 
     (async () => {
       if (user?.email) {
@@ -36,6 +38,7 @@ export default function CreateProfilePage() {
       if (cancelled) return;
       setInitialKind(kindParam);
       setProfiles(list);
+      setCurrentProfileState(active);
       setMaxProfiles(max);
     })();
     return () => { cancelled = true; };
@@ -54,6 +57,7 @@ export default function CreateProfilePage() {
         initialKind={initialKind}
         accountEmail={user?.email ?? null}
         cancelHref={fallbackHref}
+        currentProfile={currentProfile}
         onCreate={async ({ name, type, gradeLevel }) => {
           const newProfile: Profile = {
             id: Date.now(),

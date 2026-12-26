@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { Profile } from "@/lib/types";
-import { FAMILY_KID_LIMIT, isParent, profileNameError, type ProfileKind } from "@/lib/profileStore";
+import { FAMILY_KID_LIMIT, isChildProfile, isParent, profileNameError, type ProfileKind } from "@/lib/profileStore";
 import { Button } from "@/components/ui/button";
 import { ChoiceCards, ErrorSummary, Field, InlineBanner, inputClass, type SummaryItem } from "./FormKit";
 import { KIND_OPTIONS } from "./ProfileFields";
@@ -31,6 +31,10 @@ interface CreateProfileFormProps {
   accountEmail: string | null;
   /** Shown only when there is a profile to go back to. */
   cancelHref?: string;
+  /** Currently active profile, used to keep pricing links off child profiles. */
+  currentProfile?: Profile | null;
+  /** Optional initial plan-block banner (useful in tests/fixtures). */
+  initialBlock?: PlanBlock;
   onCreate: (input: NewProfileInput) => Promise<void>;
 }
 
@@ -40,17 +44,20 @@ type PlanBlock = "single" | "kids" | null;
  * Step 2 of create profile. Three fields, so a failed submit shows the error summary (W-7.6).
  * Plan limits are not field errors: they show as a banner with the next action (W-7.11).
  */
-export function CreateProfileForm({ profiles, maxProfiles, initialKind = "student", accountEmail, cancelHref, onCreate }: CreateProfileFormProps) {
+export function CreateProfileForm({
+  profiles, maxProfiles, initialKind = "student", accountEmail, cancelHref, currentProfile, initialBlock = null, onCreate,
+}: CreateProfileFormProps) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ProfileKind>(initialKind);
   const [grade, setGrade] = useState("");
   const [errors, setErrors] = useState<{ name?: string | null; kind?: string | null }>({});
   const [attempt, setAttempt] = useState(0);
-  const [block, setBlock] = useState<PlanBlock>(null);
+  const [block, setBlock] = useState<PlanBlock>(initialBlock);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
   const family = maxProfiles > 1;
+  const child = isChildProfile(currentProfile, profiles);
   const kidCount = profiles.filter((p) => !isParent(p)).length;
   const kindError = (k: ProfileKind) => (k === "parent" && profiles.some(isParent) ? "There is already a parent profile. Choose Kid" : null);
 
@@ -93,9 +100,15 @@ export function CreateProfileForm({ profiles, maxProfiles, initialKind = "studen
       <ErrorSummary items={summary} attempt={attempt} />
 
       {block === "single" && (
-        <InlineBanner action={<Button asChild variant="secondary" className="self-start"><Link href="/note/pricing">See Family plan</Link></Button>}>
-          Your plan includes 1 profile. Family Annual adds a parent or guardian and up to {FAMILY_KID_LIMIT} kids.
-        </InlineBanner>
+        child ? (
+          <InlineBanner>
+            Ask a parent or guardian to add another profile from their profile.
+          </InlineBanner>
+        ) : (
+          <InlineBanner action={<Button asChild variant="secondary" className="self-start"><Link href="/note/pricing">See Family plan</Link></Button>}>
+            Your plan includes 1 profile. Family Annual adds a parent or guardian and up to {FAMILY_KID_LIMIT} kids.
+          </InlineBanner>
+        )
       )}
       {block === "kids" && (
         <InlineBanner action={<Button asChild variant="secondary" className="self-start"><Link href="/note/profile-selection">Go to profiles</Link></Button>}>

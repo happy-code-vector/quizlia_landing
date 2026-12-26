@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, Cloud, Plus } from "lucide-react";
 import { APP_STORE_URL } from "@/lib/constants";
 import { DesktopQrRail } from "@/components/app-qr";
 import type { Profile } from "@/lib/types";
-import { FAMILY_KID_LIMIT, isParent } from "@/lib/profileStore";
+import { CHILD_UPGRADE_TITLE, FAMILY_KID_LIMIT, isChildProfile, isParent } from "@/lib/profileStore";
 import { CardDialog } from "@/components/app/CardDialog";
 import { Button } from "@/components/ui/button";
 import { ProfileFace } from "./ProfileFace";
@@ -51,6 +51,7 @@ export function ProfilePickerView({
   const parents = profiles.filter(isParent);
   const ordered = [...kids, ...parents];
   const current = profiles.find((p) => p.id === currentId) ?? null;
+  const child = isChildProfile(current, profiles);
   const editingProfile = profiles.find((p) => p.id === editId) ?? null;
 
   // Plan gates (same rules as iOS didSelectItemAt): single plans hold one profile in total.
@@ -148,7 +149,15 @@ export function ProfilePickerView({
                 <li>
                   <AddTile
                     label="Add a kid"
-                    line={family ? (kidSpotsLeft > 0 ? `${kidSpotsLeft} of ${FAMILY_KID_LIMIT} spots left` : "No spots left") : "With Family Plan"}
+                    line={
+                      family
+                        ? kidSpotsLeft > 0
+                          ? `${kidSpotsLeft} of ${FAMILY_KID_LIMIT} spots left`
+                          : "No spots left"
+                        : child
+                          ? ""
+                          : "With Family Plan"
+                    }
                     href={canAddKid ? addHref("student") : null}
                     disabled={family && kidSpotsLeft <= 0}
                     onUpgrade={() => setUpgradeOpen(true)}
@@ -192,7 +201,7 @@ export function ProfilePickerView({
                     </Link>
                   ) : (
                     <button type="button" onClick={() => setUpgradeOpen(true)} className="ds-card ds-card-link flex w-full items-center gap-3 px-4 py-3 text-left">
-                      <AddParentInner family={family} />
+                      <AddParentInner family={family} child={child} />
                     </button>
                   )}
                 </li>
@@ -270,19 +279,32 @@ export function ProfilePickerView({
         ))}
       </CardDialog>
 
-      <CardDialog
-        open={upgradeOpen}
-        onOpenChange={setUpgradeOpen}
-        title="Add more profiles with Family"
-        description={`Family Annual includes one parent or guardian and up to ${FAMILY_KID_LIMIT} kids, each with their own notes.`}
-      >
-        <div className="flex flex-wrap gap-3">
-          <Button asChild>
-            <Link href="/note/pricing">See Family plan</Link>
-          </Button>
-          <Button variant="secondary" onClick={() => setUpgradeOpen(false)}>Not now</Button>
-        </div>
-      </CardDialog>
+      {child ? (
+        <CardDialog
+          open={upgradeOpen}
+          onOpenChange={setUpgradeOpen}
+          title={CHILD_UPGRADE_TITLE}
+          description="Ask a parent or guardian to switch to their profile to add another profile."
+        >
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={() => setUpgradeOpen(false)}>OK</Button>
+          </div>
+        </CardDialog>
+      ) : (
+        <CardDialog
+          open={upgradeOpen}
+          onOpenChange={setUpgradeOpen}
+          title="Add more profiles with Family"
+          description={`Family Annual includes one parent or guardian and up to ${FAMILY_KID_LIMIT} kids, each with their own notes.`}
+        >
+          <div className="flex flex-wrap gap-3">
+            <Button asChild>
+              <Link href="/note/pricing">See Family plan</Link>
+            </Button>
+            <Button variant="secondary" onClick={() => setUpgradeOpen(false)}>Not now</Button>
+          </div>
+        </CardDialog>
+      )}
     </>
   );
 }
@@ -313,7 +335,7 @@ function AddTile({ label, line, href, disabled, onUpgrade }: {
   return <button type="button" onClick={onUpgrade} className={cls}>{inner}</button>;
 }
 
-function AddParentInner({ family = true }: { family?: boolean }) {
+function AddParentInner({ family = true, child = false }: { family?: boolean; child?: boolean }) {
   return (
     <>
       <span aria-hidden="true" className="flex size-11 items-center justify-center rounded-full border-[1.5px] border-dashed border-input text-supporting">
@@ -321,7 +343,7 @@ function AddParentInner({ family = true }: { family?: boolean }) {
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-headline text-label">Add parent profile</span>
-        {!family && <span className="text-subheadline text-supporting">With Family Plan</span>}
+        {!family && !child && <span className="text-subheadline text-supporting">With Family Plan</span>}
       </span>
       <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-5 text-supporting" />
     </>

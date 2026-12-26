@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canGenerate, meterGeneration, meterChat, refundAccountGeneration, refundAccountChat, type PlanKind } from "@/lib/quota";
+import { canGenerate, isPayingAccount, meterGeneration, meterChat, refundAccountGeneration, refundAccountChat, type PlanKind } from "@/lib/quota";
 import { exchangeRefreshToken } from "@/lib/token-verify";
 import {
   verifyAppCheck,
@@ -16,13 +16,19 @@ import { FREE_TEXT_FORMAT_CONTRACT, JSON_FORMAT_CONTRACT } from "@/lib/format-co
 import { youtubeVideoId, getVideoDurationSeconds, getTranscript } from "@/lib/transcript";
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { linkFromContent, resolveLinkSource, PAGE_UNREADABLE_MESSAGE } from "@/lib/web-page";
-import { getCachedStudyPack, getCachedStudyPackForLink, putCachedStudyPack, putCachedStudyPackForLink } from "@/lib/pack-cache";
+import { sizeProblem, safeGenerationConfig, worstCaseMicroUsd, requestShape, TYPICAL_TRANSCRIPT_CHARS } from "@/lib/request-limits";
+import { clientAddress } from "@/lib/client-address";
+import { holdFreeSpend, spentMicroUsd, refusedUpstream, LOOKUP_MICRO_USD, type CeilingRefusal, type Hold } from "@/lib/free-ceiling";
+import { getCachedStudyPack, getCachedStudyPackForLink, cacheFreshStudyPack, type FetchedSource } from "@/lib/pack-cache";
 import { timingLog } from "@/lib/timing";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, RESERVE_OUTPUT_TOKENS, type BudgetPlan } from "@/lib/budget";
 import { fileDataEstimateTokens } from "@/lib/file-estimate";
 import { newUsageSink, sinkFromUsage, sinkMicroUsd, spendPerModel, recordCostAggregate, usageFromGeminiResponse } from "@/lib/cost-log";
 
 export const dynamic = "force-dynamic";
+
+// Proxy answers that the server wrote itself because Gemini sent no reply.
+const noReply = new WeakSet<Response>();
 
 // Gemini proxy for the iOS app. The API key stays server-side; the app
 // authenticates with its Firebase identity (ID token, or a refresh token
@@ -71,7 +77,24 @@ async function checkQuota(
   };
 }
 
+/** The reserve of one request against the daily total for free use. */
+type Reserve = { hold: Hold | null; streaming: boolean };
+
 export async function POST(request: NextRequest, context: { params: Promise<{ purpose: string }> }) {
+  const reserve: Reserve = { hold: null, streaming: false };
+  try {
+    return await handle(request, context, reserve);
+  } finally {
+    // The stream settles its own reserve.
+    if (!reserve.streaming) await reserve.hold?.settle();
+  }
+}
+
+async function handle(
+  request: NextRequest,
+  context: { params: Promise<{ purpose: string }> },
+  reserve: Reserve
+): Promise<Response> {
   const requestStartedAt = Date.now();
   const { purpose } = await context.params;
   if (!["generation", "chat", "onboarding"].includes(purpose)) {
@@ -111,6 +134,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     return NextResponse.json({ error: { code: 500, message: "Proxy failure" } }, { status: 500 });
   }
 
+  // Size limits for every purpose and both shapes, before any count or paid call.
+  const tooBig = sizeProblem(purpose, body);
+  if (tooBig) {
+    return NextResponse.json({ error: { code: 413, message: tooBig } }, { status: 413 });
+  }
+
+  // Callers without a paid budget share one daily total (lib/free-ceiling).
+  const exempt = device ? Boolean(device.entitlement) : await isPayingAccount(accountToken, caller!.uid);
+  const refusedByCeiling = (r: CeilingRefusal) =>
+    NextResponse.json({ error: { code: r.code, message: r.message }, resetAt: r.resetAt }, { status: r.status });
+
   let preGenerationChecked = false;
   const ensurePreGenerationQuota = async (): Promise<Response | null> => {
     if (purpose !== "generation" || preGenerationChecked) return null;
@@ -134,6 +168,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       if (preErr) return preErr;
       const videoId = youtubeVideoId(uri);
       if (videoId) {
+        // One reserve: the lookup and the model call that follows it.
+        const reserved = await holdFreeSpend(
+          exempt,
+          LOOKUP_MICRO_USD + worstCaseMicroUsd(purpose, body, TYPICAL_TRANSCRIPT_CHARS),
+          clientAddress(request.headers)
+        );
+        if (!reserved.ok) return refusedByCeiling(reserved);
+        reserve.hold = reserved.hold;
+        reserve.hold.lookup = LOOKUP_MICRO_USD;
         const duration = await getVideoDurationSeconds(videoId);
         if (duration !== null && duration > MAX_VIDEO_SECONDS) {
           return NextResponse.json(
@@ -156,7 +199,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   // Generation-purpose ONLY: the chat/onboarding purposes meter in the
   // 100/day chat bucket — routing a study_pack through them would bypass
   // generation metering (final-review Important #1).
-  const isNewShape = purpose === "generation" && Boolean(body.type && body.content && !body.contents);
+  const shape = requestShape(purpose, body);
+  const isNewShape = shape === "generate";
 
   // A YouTube address sent through the web-link field takes the video path,
   // so it is built from the transcript like any other video.
@@ -176,6 +220,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   let sourceEstTokens = Math.ceil((body.content?.length ?? 0) / 4)
     + (body.fileData ? fileDataEstimateTokens(body.fileData.length) : 0);
   let sourceEstVideoId: string | null = null;
+  let fetchedPage: FetchedSource = null; // the web page the server read
 
   // Pre-metering YouTube validation: a caption-less or over-60-min
   // video must not burn a credit (same guard as /api/generate 65e568d).
@@ -215,6 +260,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     // New-shape cost guard is the transcript itself (generateCore caps its
     // length) — no duration lookup here. The old-shape loop above keeps its
     // duration check: those bodies can carry real video URIs.
+    const reserved = await holdFreeSpend(
+      exempt,
+      LOOKUP_MICRO_USD + worstCaseMicroUsd(purpose, body, TYPICAL_TRANSCRIPT_CHARS),
+      clientAddress(request.headers)
+    );
+    if (!reserved.ok) return refusedByCeiling(reserved);
+    reserve.hold = reserved.hold;
+    reserve.hold.lookup = LOOKUP_MICRO_USD;
     const preTranscript = await getTranscript(preVideoId);
     if (!preTranscript) {
       return NextResponse.json(
@@ -270,10 +323,26 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       );
     }
     generationContent = source.content;
+    fetchedPage = { url: source.url };
     sourceEstTokens = Math.ceil(source.content.length / 4);
   }
 
+  // Reserve the worst case before the user's quota is counted or a model runs.
+  // A video has its reserve already, from before the lookup.
+  if (!reserve.hold) {
+    const sourceChars = String(generationContent ?? "").length;
+    const reserved = await holdFreeSpend(
+      exempt,
+      worstCaseMicroUsd(purpose, body, sourceChars),
+      clientAddress(request.headers)
+    );
+    if (!reserved.ok) return refusedByCeiling(reserved);
+    reserve.hold = reserved.hold;
+  }
+  const hold = reserve.hold;
+
   let refundMetered: (() => Promise<void>) | null = null;
+  const serve = async (): Promise<Response> => {
   if (device) {
     const plan = devicePlan(device.entitlement);
     const meter = purpose === "generation"
@@ -311,6 +380,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       };
     }
   }
+
+  // What the server read; only this can key a shared cache entry.
+  const fetchedSource: FetchedSource = sourceEstVideoId ? { videoId: sourceEstVideoId } : fetchedPage;
 
   if (isNewShape) {
     // Margin floor (items 22-24): paid callers get the dollar budget —
@@ -372,6 +444,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     // Real usage of the 3 model calls, for the cost log (lib/cost-log). The
     // budget meter below still records its worst-case guess, unchanged.
     const costSink = newUsageSink();
+    hold.spent = null;
+    reserve.streaming = true;
     const generation = streamStudyPack(streamSource, band, costSink);
     return new NextResponse(
       new ReadableStream({
@@ -383,19 +457,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
           controller.enqueue(encoder.encode(JSON.stringify({ part: "start" }) + "\n"));
           try {
             const { parts, pack } = await generation;
+            if (costSink.calls > 0) hold.spent = sinkMicroUsd(costSink);
             for (const p of parts) {
               controller.enqueue(encoder.encode(JSON.stringify(p) + "\n"));
             }
-            if (pack.note && sourceEstVideoId) {
-              await putCachedStudyPack(sourceEstVideoId, pack);
-            }
-            // Dedupe spec §3: streamed website-link packs cache too — the
-            // write above covers video/youtube only. Non-link text no-ops
-            // inside putCachedStudyPackForLink.
-            if (pack.note && typeof body.content === "string" && body.mimeType !== "video/youtube") {
-              const streamLink = body.content.replace(/^Analyze the following link:\s*/i, "").trim();
-              if (streamLink) await putCachedStudyPackForLink(streamLink, pack);
-            }
+            if (pack.note) await cacheFreshStudyPack(body, fetchedSource, pack);
             // Streamed packs (3 model calls) record their REAL usage, measured
             // by the sink. The old code recorded a worst-case 65,536 output
             // tokens (10 cents) per pack; real packs cost ~0.3 cents, so that
@@ -435,6 +501,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
             });
           } catch (err) {
             console.error("stream pack error:", err);
+            // The calls run one after another, so the sink holds all billed ones.
+            if (refusedUpstream(err)) hold.spent = sinkMicroUsd(costSink);
             if (costSink.calls > 0) {
               await recordCostAggregate({
                 tier: budgetKey ? "paid" : "free",
@@ -444,11 +512,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
                 estimated: false,
               });
             }
-            void refundMetered?.();
+            await refundMetered?.();
             try {
               controller.enqueue(encoder.encode(JSON.stringify({ part: "error", message: "Generation failed" }) + "\n"));
             } catch {}
           } finally {
+            await hold.settle();
             controller.close();
           }
         },
@@ -458,12 +527,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   }
 
 
+    hold.spent = null;
     const result = await generateCore({
       type: body.type,
       content: generationContent,
       mimeType: body.mimeType,
       fileData: body.fileData,
     });
+    hold.spent = spentMicroUsd(result);
     if (!result.ok) {
       await refundMetered?.();
       return NextResponse.json(
@@ -492,12 +563,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       estimated: !result.usage,
     });
     // Item 9 + dedupe spec §3: cache fresh study packs (validated shape
-    // only) for the next caller of the same link — video id or normalized
-    // URL. No-ops for non-link text. Never throws.
-    if (body.type === "study_pack" && result.data?.note && typeof body.content === "string") {
-      const linkSource = body.content.replace(/^Analyze the following link:\s*/i, "").trim();
-      if (linkSource) await putCachedStudyPackForLink(linkSource, result.data);
-    }
+    // only) for the next caller of the same link. Never throws.
+    if (result.data?.note) await cacheFreshStudyPack(body, fetchedSource, result.data);
     return NextResponse.json(result.data);
   }
 
@@ -505,7 +572,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   // note_id?} → tutorCore. Metered above in the shared chat bucket (free:
   // 10 lifetime per device, paid 100/day). The app flips
   // ChatThread.serverTutorContract when this is live.
-  if (body.question && body.source_text && !body.contents) {
+  if (shape === "tutor") {
     // Item 25: daily pacing pauses chat; item 27: soft step-down trims the
     // source to ~5K tokens past 75% of the period budget.
     const budget = device?.entitlement
@@ -525,6 +592,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       }
       if (check.softStepDown) source = source.slice(0, 20000);
     }
+    hold.spent = null;
     const result = await tutorCore({
       question: String(body.question),
       source_text: source,
@@ -533,6 +601,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       profile_type: body.profile_type === "child" || body.isChild === true ? "child" : "adult",
       note_id: typeof body.note_id === "string" ? body.note_id : undefined,
     });
+    hold.spent = spentMicroUsd(result);
     if (!result.ok) {
       await refundMetered?.();
       return NextResponse.json(
@@ -554,7 +623,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   }
 
   // Chat with new shape: {question, context} → chatCore()
-  if (body.question && body.context && !body.contents) {
+  if (shape === "chat") {
     const budget = device?.entitlement
       ? { key: budgetKeyFor(device.entitlement), plan: (device.entitlement.productField === "weekly" ? "weekly" : device.entitlement.plan) as BudgetPlan }
       : caller
@@ -571,7 +640,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
       }
     }
     const profile = body.profile_type === "child" || body.isChild === true ? "child" : "adult";
+    hold.spent = null;
     const result = await chatCore(body.question, body.context, profile);
+    hold.spent = spentMicroUsd(result);
     if (!result.ok) {
       await refundMetered?.();
       return NextResponse.json(
@@ -594,7 +665,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
 
   // Legacy proxy path (old body shape): a non-2xx upstream means the
   // caller got nothing — refund the metered device unit (item 42).
+  hold.spent = null;
   const proxied = await proxyToGemini(purpose, body);
+  // Google does not bill an HTTP error reply. With no reply at all the cost
+  // is unknown, so the reserve stays.
+  if (proxied.status >= 400 && !noReply.has(proxied)) hold.spent = 0;
   if (proxied.status >= 400) await refundMetered?.();
   // The shipped app's chat (serverTutorContract is off) and any old-shape
   // generation land here. Measured from Gemini's own usage block. Two
@@ -605,6 +680,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
   try {
     const raw = await proxied.clone().text();
     const usage = proxied.status < 400 ? usageFromGeminiResponse(JSON.parse(raw)) : undefined;
+    if (usage) hold.spent = sinkMicroUsd(sinkFromUsage("gemini-3.1-flash-lite", usage));
     if (usage) {
       const budget = device?.entitlement
         ? { key: budgetKeyFor(device.entitlement), plan: (device.entitlement.productField === "weekly" ? "weekly" : device.entitlement.plan) as BudgetPlan }
@@ -628,6 +704,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pu
     console.warn("[cost-log] legacy proxy record failed:", err);
   }
   return proxied;
+  };
+
+  try {
+    return await serve();
+  } catch (error) {
+    // A model call that throws (timeout, lost connection) gives nothing, so
+    // the unit goes back. The reserve stays: the cost is unknown.
+    console.error("iOS proxy error:", error);
+    // Read through a cast: TypeScript does not see the write inside serve().
+    await (refundMetered as (() => Promise<void>) | null)?.();
+    return NextResponse.json({ error: { code: 500, message: "Proxy failure" } }, { status: 500 });
+  }
 }
 
 // Everything after validation and quota pass: append the format contract
@@ -643,9 +731,6 @@ async function proxyToGemini(purpose: string, body: any): Promise<Response> {
     // precedence over prompt text older app versions still send.
     const contract = purpose === "chat" ? FREE_TEXT_FORMAT_CONTRACT : JSON_FORMAT_CONTRACT;
     const contents = Array.isArray(body.contents) ? [...body.contents] : [];
-    if (purpose !== "generation" && JSON.stringify(contents).length > 250_000) {
-      return NextResponse.json({ error: { code: 413, message: "Request payload too large" } }, { status: 413 });
-    }
     if (contents[0] && Array.isArray(contents[0].parts)) {
       contents[0] = { ...contents[0], parts: [...contents[0].parts, { text: contract }] };
     } else {
@@ -669,18 +754,15 @@ async function proxyToGemini(purpose: string, body: any): Promise<Response> {
     const isChildChat =
       purpose === "chat" && (body.profile_type === "child" || body.isChild === true);
 
+    // Only known settings, one candidate, capped output (lib/request-limits).
+    const safeConfig = safeGenerationConfig(purpose, body.generationConfig);
     const generationConfig = isVideoRequest
       ? {
-          ...body.generationConfig,
+          ...safeConfig,
           mediaResolution: "MEDIA_RESOLUTION_LOW",
           thinkingConfig: { thinkingBudget: 0 },
         }
-      : purpose !== "generation"
-        ? {
-            ...body.generationConfig,
-            maxOutputTokens: Math.min(Number(body?.generationConfig?.maxOutputTokens) || 8192, 8192),
-          }
-        : body.generationConfig;
+      : safeConfig;
 
     const upstream = await fetch(`${GEMINI_URL}?key=${GEMINI_API_KEY}`, {
       method: "POST",
@@ -704,6 +786,8 @@ async function proxyToGemini(purpose: string, body: any): Promise<Response> {
     });
   } catch (error: any) {
     console.error("iOS proxy error:", error);
-    return NextResponse.json({ error: { code: 500, message: "Proxy failure" } }, { status: 500 });
+    const failed = NextResponse.json({ error: { code: 500, message: "Proxy failure" } }, { status: 500 });
+    noReply.add(failed);
+    return failed;
   }
 }

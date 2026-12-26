@@ -14,6 +14,8 @@ import { getAdminDb } from "@/lib/admin-firestore";
 import { STUDY_PACK_PROMPT_VERSION } from "@/lib/generate-core";
 import { extractYouTubeId, normalizeUrlForDedupe } from "@/lib/url-dedupe";
 import { withCleanQuizzes } from "@/lib/quiz-sanitize";
+import { youtubeVideoId } from "@/lib/transcript";
+import { linkFromContent } from "@/lib/web-page";
 
 const COLLECTION = "generationCache";
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -68,8 +70,10 @@ export async function writeServerCache<T>(key: string, value: T): Promise<void> 
 
 // ---- study packs (item 9): key by video id + prompt variant, adult and
 // child separate; the prompt version retires entries when prompts change.
+// "pack2"/"packurl2": entries under the old prefixes could be written from a
+// caller's own text (audit 2026-12-24), so they are never read again.
 export function studyPackKey(videoId: string, variant: "adult" | "child" = "adult"): string {
-  return `pack:${videoId}:${variant}:v${STUDY_PACK_PROMPT_VERSION}`;
+  return `pack2:${videoId}:${variant}:v${STUDY_PACK_PROMPT_VERSION}`;
 }
 
 export async function getCachedStudyPack(
@@ -77,14 +81,6 @@ export async function getCachedStudyPack(
   variant: "adult" | "child" = "adult"
 ): Promise<any | null> {
   return withCleanQuizzes(await readServerCache<any>(studyPackKey(videoId, variant)));
-}
-
-export async function putCachedStudyPack(
-  videoId: string,
-  data: any,
-  variant: "adult" | "child" = "adult"
-): Promise<void> {
-  await writeServerCache(studyPackKey(videoId, variant), data);
 }
 
 // ---- link-keyed packs (dedupe spec 2026-11-06): a study pack sourced from
@@ -99,7 +95,7 @@ export function studyPackLinkKey(link: string): string | null {
   const hash = createHash("sha256").update(norm).digest("hex").slice(0, 32);
   // "page": packs cached before the server read web pages were written from
   // the address alone, so this key leaves them behind.
-  return `packurl:${hash}:page:v${STUDY_PACK_PROMPT_VERSION}`;
+  return `packurl2:${hash}:page:v${STUDY_PACK_PROMPT_VERSION}`;
 }
 
 export async function getCachedStudyPackForLink(link: string): Promise<any | null> {
@@ -107,7 +103,46 @@ export async function getCachedStudyPackForLink(link: string): Promise<any | nul
   return key ? withCleanQuizzes(await readServerCache<any>(key)) : null;
 }
 
-export async function putCachedStudyPackForLink(link: string, data: any): Promise<void> {
-  const key = studyPackLinkKey(link);
+// ---- writes. The cache is shared by every user, so this is the only way in:
+// a pack is stored only when it came from a source the server read itself.
+
+/** What the server itself read for this request, or null when it read nothing. */
+export type FetchedSource = { videoId: string } | { url: string } | null;
+
+/** Request fields that cannot change the prompt or the answer for a lone
+ *  link. A field outside this list means "do not cache". */
+const INERT_FIELDS = new Set(["type", "content", "mimeType", "fileData", "hint", "sourceKind", "stream", "setId"]);
+
+/** True when normalizeUrlForDedupe keeps every query value and the link has
+ *  no login part. Dropped parts reach the model but not the key. */
+function keyKeepsWholeLink(link: string): boolean {
+  const clean = normalizeUrlForDedupe(link);
+  if (!clean) return false;
+  const url = new URL(link);
+  return !url.username && !url.password && new URL(clean).searchParams.size === url.searchParams.size;
+}
+
+/** The key for a pack that was just generated, or null when it must not be
+ *  shared. The key comes from what the server read, never from raw content. */
+export function freshPackKey(request: any, fetched: FetchedSource): string | null {
+  if (!fetched || request?.type !== "study_pack" || request.fileData) return null;
+  if (Object.keys(request).some((field) => !INERT_FIELDS.has(field))) return null;
+  const link = typeof request.content === "string" ? linkFromContent(request.content) : null;
+  if (!link) return null;
+  if ("videoId" in fetched) {
+    return youtubeVideoId(link) === fetched.videoId ? studyPackKey(fetched.videoId) : null;
+  }
+  if (!keyKeepsWholeLink(fetched.url) || !keyKeepsWholeLink(link)) return null;
+  if (normalizeUrlForDedupe(link) !== normalizeUrlForDedupe(fetched.url)) return null;
+  return studyPackLinkKey(fetched.url);
+}
+
+/** Stores a fresh pack when it has a note with a title and no error, and
+ *  freshPackKey allows it. Never throws. */
+export async function cacheFreshStudyPack(request: unknown, fetched: FetchedSource, data: unknown): Promise<void> {
+  const pack = data as { error?: unknown; note?: { title?: unknown; error?: unknown } } | null;
+  const note = pack?.note;
+  if (pack?.error || !note?.title || note.error) return;
+  const key = freshPackKey(request, fetched);
   if (key) await writeServerCache(key, data);
 }

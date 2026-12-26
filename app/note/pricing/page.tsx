@@ -1,20 +1,31 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { auth } from "@/lib/firebase";
 import { SUBSCRIPTION_PLANS, getSubscription, type SubscriptionPlan } from "@/lib/subscription";
-import { ensureCurrentProfile } from "@/lib/profileStore";
+import {
+  CHILD_UPGRADE_BODY,
+  CHILD_UPGRADE_TITLE,
+  ensureCurrentProfile,
+  isChildProfile,
+  readProfiles,
+} from "@/lib/profileStore";
 import { PricingView } from "@/components/app/welcome/PricingView";
+import { PeopleFrame } from "@/components/app/people/PeopleFrame";
+import { Button } from "@/components/ui/button";
 
 export default function PricingPage() {
   const [profileId, setProfileId] = useState<number | null>(null);
   const [currentPlan, setCurrentPlan] = useState<string>("free");
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
+  const [isChild, setIsChild] = useState(false);
 
   useEffect(() => {
     const parsed = ensureCurrentProfile();
     setProfileId(parsed.id);
     setCurrentPlan(getSubscription(parsed.id).planId);
+    setIsChild(isChildProfile(parsed, readProfiles()));
   }, []);
 
   const handleChoose = async (plan: SubscriptionPlan): Promise<string | null> => {
@@ -47,6 +58,20 @@ export default function PricingPage() {
       setLoadingPlan(null);
     }
   };
+
+  if (isChild) {
+    return (
+      <PeopleFrame backHref="/note" backLabel="Home">
+        <div className="ds-card flex flex-col gap-4 p-6">
+          <h1 className="font-serif text-title font-semibold">{CHILD_UPGRADE_TITLE}</h1>
+          <p className="text-subheadline text-supporting">{CHILD_UPGRADE_BODY}</p>
+          <Button asChild className="self-start">
+            <Link href="/note">Back to Home</Link>
+          </Button>
+        </div>
+      </PeopleFrame>
+    );
+  }
 
   return (
     <PricingView

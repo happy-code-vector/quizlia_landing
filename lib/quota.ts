@@ -111,13 +111,19 @@ export function planFromUserRecord(
   return "free";
 }
 
+const FREE_NOTE_USED = "Your free note has been used. Upgrade to keep generating.";
+const dailyLimitMessage = (limit: number) =>
+  `Daily limit reached (${limit} generations per day). Resets at midnight UTC.`;
+const PAID_CHAT_DAILY = 100;
+const FREE_CHAT_USED = "You've used your free chat messages. Upgrade to keep chatting.";
+const PAID_CHAT_USED = "Daily limit reached. Try again tomorrow.";
+
 interface QuotaDoc {
   date?: string;
   used?: number;
   chatUsed?: number;
   chatTotal?: number;
   freeUsed?: boolean;
-  recentSets?: string[];
   updateTime?: string;
 }
 
@@ -147,9 +153,6 @@ function parseDoc(fields: Record<string, any> | undefined, updateTime?: string):
   if (fields.chatUsed?.integerValue) out.chatUsed = parseInt(fields.chatUsed.integerValue, 10);
   if (fields.chatTotal?.integerValue) out.chatTotal = parseInt(fields.chatTotal.integerValue, 10);
   if (typeof fields.freeUsed?.booleanValue === "boolean") out.freeUsed = fields.freeUsed.booleanValue;
-  if (fields.recentSets?.arrayValue?.values) {
-    out.recentSets = fields.recentSets.arrayValue.values.map((v: any) => v.stringValue);
-  }
   return out;
 }
 
@@ -160,7 +163,10 @@ async function restPatch(
   updateTime?: string
 ): Promise<boolean> {
   const mask = Object.keys(data).map((k) => `updateMask.fieldPaths=${k}`).join("&");
-  const precondition = updateTime ? `&currentDocument.updateTime=${encodeURIComponent(updateTime)}` : "";
+  // No updateTime means no document yet: only the first creator may win.
+  const precondition = updateTime
+    ? `&currentDocument.updateTime=${encodeURIComponent(updateTime)}`
+    : "&currentDocument.exists=false";
   const response = await fetch(`${FIRESTORE_BASE}/${path}?${mask}${precondition}`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -169,7 +175,7 @@ async function restPatch(
   return response.ok;
 }
 
-async function readUser(token: string, uid: string): Promise<{ plan: PlanKind; admin: boolean }> {
+async function readUser(token: string, uid: string): Promise<{ plan: PlanKind; admin: boolean; paid: boolean }> {
   const user = await restGet(`users/${uid}`, token);
   const subs: any = user?.fields?.subscriptions?.mapValue?.fields ?? {};
   const parsed: Subs = {};
@@ -189,7 +195,21 @@ async function readUser(token: string, uid: string): Promise<{ plan: PlanKind; a
         user?.fields?.freePlanExpiresAt?.timestampValue,
     }),
     admin: user?.fields?.admin?.booleanValue === true,
+    paid: planFromSubscriptions(parsed) !== "free",
   };
+}
+
+/** True when the account has a subscription in force (or is a super admin),
+ *  so the daily total for free use does not apply. A promo month is not paid.
+ *  A read failure counts as free. */
+export async function isPayingAccount(token: string, uid: string): Promise<boolean> {
+  try {
+    const { paid, admin } = await readUser(token, uid);
+    return paid || admin;
+  } catch (error) {
+    console.warn("[quota] plan read failed, treating as free:", error);
+    return false;
+  }
 }
 
 async function getQuota(token: string, uid: string): Promise<QuotaDoc | null> {
@@ -201,20 +221,32 @@ export type QuotaResult =
   | { ok: true; plan?: PlanKind; charged?: boolean }
   | { ok: false; status: number; message: string };
 
-/** Optimistic-concurrency write: concurrent callers race on the quota doc
- *  (pre-analysis + main pipeline, web trio); the updateTime precondition
- *  409s the loser. Re-read fresh state and retry once before giving up. */
+/** Optimistic-concurrency write: concurrent callers race on the quota doc;
+ *  the precondition refuses the loser, who re-reads and tries once more.
+ *  buildWrite sees the fresh state on every attempt and returns null when
+ *  the limit is reached, so parallel requests cannot pass it together. */
 async function patchWithRetry(
   token: string,
   uid: string,
-  buildWrite: (quota: QuotaDoc) => Record<string, unknown>
-): Promise<boolean> {
+  buildWrite: (quota: QuotaDoc) => Record<string, unknown> | null
+): Promise<"written" | "limit" | "conflict"> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const quota = (await getQuota(token, uid)) ?? {};
-    const write = await restPatch(`generationQuota/${uid}`, token, buildWrite(quota), quota.updateTime);
-    if (write) return true;
+    const data = buildWrite(quota);
+    if (!data) return "limit";
+    if (await restPatch(`generationQuota/${uid}`, token, data, quota.updateTime)) return "written";
   }
-  return false;
+  return "conflict";
+}
+
+function meterResult(
+  outcome: "written" | "limit" | "conflict",
+  plan: PlanKind,
+  limitMessage: string
+): QuotaResult {
+  if (outcome === "written") return { ok: true, plan, charged: true };
+  if (outcome === "limit") return { ok: false, status: 429, message: limitMessage };
+  return { ok: false, status: 500, message: "Quota update conflict, try again." };
 }
 
 /**
@@ -223,21 +255,16 @@ async function patchWithRetry(
  * guard before paid transcript, duration, or web-fetch calls.
  */
 export function evaluateGenerationAllowance(
-  quota: { date?: string; used?: number; freeUsed?: boolean; recentSets?: string[] },
+  quota: { date?: string; used?: number; freeUsed?: boolean },
   plan: PlanKind,
-  admin: boolean,
-  setId?: string
+  admin: boolean
 ): QuotaResult {
   if (admin) return { ok: true };
 
   const isToday = quota.date === today();
-  if (setId && isToday && (quota.recentSets ?? []).includes(setId)) {
-    return { ok: true };
-  }
-
   if (plan === "free") {
     if (quota.freeUsed) {
-      return { ok: false, status: 429, message: "Your free note has been used. Upgrade to keep generating." };
+      return { ok: false, status: 429, message: FREE_NOTE_USED };
     }
     return { ok: true };
   }
@@ -245,7 +272,7 @@ export function evaluateGenerationAllowance(
   const limit = plan === "family" ? GENERATION_LIMITS.family : GENERATION_LIMITS.individual;
   const used = isToday ? quota.used ?? 0 : 0;
   if (used >= limit) {
-    return { ok: false, status: 429, message: `Daily limit reached (${limit} generations per day). Resets at midnight UTC.` };
+    return { ok: false, status: 429, message: dailyLimitMessage(limit) };
   }
   return { ok: true };
 }
@@ -257,68 +284,43 @@ export function evaluateGenerationAllowance(
 export async function canGenerate(
   token: string,
   uid: string,
-  setId?: string
+  _setId?: string // accepted from old clients, never read
 ): Promise<QuotaResult> {
   const { plan, admin } = await readUser(token, uid);
   if (admin) return { ok: true };
   const quota = (await getQuota(token, uid)) ?? {};
-  return evaluateGenerationAllowance(quota, plan, false, setId);
+  return evaluateGenerationAllowance(quota, plan, false);
 }
 
 /**
- * Meters one generation. `setId` lets a client that fans one generation
- * into multiple requests (the web's note+flashcards/quiz trio) pay one
- * unit: the first sibling increments, the rest are recognized and free.
+ * Meters one generation. Every call costs one unit: the client chooses the
+ * setId, so it must never make a request free (audit 2026-12-24, finding 2).
  */
 export async function meterGeneration(
   token: string,
   uid: string,
-  setId?: string
+  _setId?: string // accepted from old clients, never read
 ): Promise<QuotaResult> {
   const { plan, admin } = await readUser(token, uid);
 
   // Super admins generate without limits (and without metering).
   if (admin) return { ok: true, plan, charged: false };
 
-  let quota = (await getQuota(token, uid)) ?? {};
-  let isToday = quota.date === today();
-
-  if (setId && isToday && (quota.recentSets ?? []).includes(setId)) {
-    return { ok: true, plan, charged: false };
-  }
-
   if (plan === "free") {
-    if (quota.freeUsed) {
-      return { ok: false, status: 429, message: "Your free note has been used. Upgrade to keep generating." };
-    }
-    const ok = await patchWithRetry(token, uid, (q) => {
+    const outcome = await patchWithRetry(token, uid, (q) => {
+      if (q.freeUsed) return null;
       const day = q.date === today();
-      return {
-        date: today(),
-        used: day ? (q.used ?? 0) + 1 : 1,
-        freeUsed: true,
-        ...(setId && { recentSets: [setId] }),
-      };
+      return { date: today(), used: day ? (q.used ?? 0) + 1 : 1, freeUsed: true };
     });
-    return ok ? { ok: true, plan, charged: true } : { ok: false, status: 500, message: "Quota update conflict, try again." };
+    return meterResult(outcome, plan, FREE_NOTE_USED);
   }
 
   const limit = plan === "family" ? GENERATION_LIMITS.family : GENERATION_LIMITS.individual;
-  const used = isToday ? quota.used ?? 0 : 0;
-  if (used >= limit) {
-    return { ok: false, status: 429, message: `Daily limit reached (${limit} generations per day). Resets at midnight UTC.` };
-  }
-
-  const ok = await patchWithRetry(token, uid, (q) => {
-    const day = q.date === today();
-    return {
-      date: today(),
-      used: day ? (q.used ?? 0) + 1 : 1,
-      ...(setId && { recentSets: [...(day ? q.recentSets ?? [] : []), setId].slice(-10) }),
-    };
+  const outcome = await patchWithRetry(token, uid, (q) => {
+    const used = q.date === today() ? q.used ?? 0 : 0;
+    return used >= limit ? null : { date: today(), used: used + 1 };
   });
-
-  return ok ? { ok: true, plan, charged: true } : { ok: false, status: 500, message: "Quota update conflict, try again." };
+  return meterResult(outcome, plan, dailyLimitMessage(limit));
 }
 
 /** Chat/onboarding bucket. Paid: 100/day abuse ceiling. Free: 10 lifetime
@@ -333,44 +335,22 @@ export async function meterChat(token: string, uid: string): Promise<QuotaResult
   // Super admins chat without limits.
   if (admin) return { ok: true, plan, charged: false };
 
-  const quota = (await getQuota(token, uid)) ?? {};
-  const isToday = quota.date === today();
-
-  if (plan === "free") {
-    if ((quota.chatTotal ?? 0) >= FREE_CHAT_LIFETIME) {
-      return { ok: false, status: 429, message: "You've used your free chat messages. Upgrade to keep chatting." };
-    }
-    const ok = await patchWithRetry(token, uid, (q) => {
-      const day = q.date === today();
-      return {
-        date: today(),
-        chatTotal: (q.chatTotal ?? 0) + 1,
-        chatUsed: (day ? q.chatUsed ?? 0 : 0) + 1,
-        // The rules' create/update branches validate `used` on every write
-        // (tamper-proofing) — carry the current value (0 when starting clean)
-        // so a chat-first write on a fresh account passes them.
-        used: day ? q.used ?? 0 : 0,
-      };
-    });
-    return ok ? { ok: true, plan, charged: true } : { ok: false, status: 500, message: "Quota update conflict, try again." };
-  }
-
-  const used = isToday ? quota.chatUsed ?? 0 : 0;
-  if (used >= 100) {
-    return { ok: false, status: 429, message: "Daily limit reached. Try again tomorrow." };
-  }
-  const ok = await patchWithRetry(token, uid, (q) => {
+  const outcome = await patchWithRetry(token, uid, (q) => {
     const day = q.date === today();
+    const chatUsed = day ? q.chatUsed ?? 0 : 0;
+    const chatTotal = q.chatTotal ?? 0;
+    if (plan === "free" ? chatTotal >= FREE_CHAT_LIFETIME : chatUsed >= PAID_CHAT_DAILY) return null;
     return {
       date: today(),
-      chatUsed: (day ? q.chatUsed ?? 0 : 0) + 1,
+      ...(plan === "free" && { chatTotal: chatTotal + 1 }),
+      chatUsed: chatUsed + 1,
       // The rules' create/update branches validate `used` on every write
       // (tamper-proofing) — carry the current value (0 when starting clean)
       // so a chat-first write on a fresh account passes them.
       used: day ? q.used ?? 0 : 0,
     };
   });
-  return ok ? { ok: true, plan, charged: true } : { ok: false, status: 500, message: "Quota update conflict, try again." };
+  return meterResult(outcome, plan, plan === "free" ? FREE_CHAT_USED : PAID_CHAT_USED);
 }
 
 /** Pure builder that undoes one metered account generation, or null for a no-op. */

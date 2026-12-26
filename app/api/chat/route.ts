@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { chatCore } from "@/lib/chat-core";
-import { meterChat, refundAccountChat } from "@/lib/quota";
+import { isPayingAccount, meterChat, refundAccountChat } from "@/lib/quota";
+import { clientAddress } from "@/lib/client-address";
+import { holdFreeSpend, spentMicroUsd } from "@/lib/free-ceiling";
+import { microUsdFor } from "@/lib/request-limits";
 import { resolveCaller } from "@/lib/token-verify";
 
 export const dynamic = "force-dynamic";
@@ -38,19 +41,39 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Message or note is too long for chat" }, { status: 413 });
     }
 
+    // Callers without a paid budget share one daily total.
+    const exempt = await isPayingAccount(authHeader.slice(7), caller.uid);
+    const reserved = await holdFreeSpend(
+      exempt,
+      microUsdFor(question.length + context.length, 2048),
+      clientAddress(request.headers)
+    );
+    if (!reserved.ok) {
+      return NextResponse.json(
+        { error: reserved.message, code: reserved.code, resetAt: reserved.resetAt },
+        { status: reserved.status }
+      );
+    }
+    const hold = reserved.hold;
+
     // Meter before the model call; a rejected message costs nothing.
     let quota;
     try {
       quota = await meterChat(authHeader.slice(7), caller.uid);
     } catch (error) {
+      await hold.settle();
       console.error("Chat quota check failed:", error);
       return NextResponse.json({ error: "Could not verify chat quota" }, { status: 500 });
     }
     if (!quota.ok) {
+      await hold.settle();
       return NextResponse.json({ error: quota.message, upgrade: quota.status === 429 }, { status: quota.status });
     }
 
+    hold.spent = null;
     const result = await chatCore(question, context, body.profile_type === "child" ? "child" : "adult");
+    hold.spent = spentMicroUsd(result);
+    await hold.settle();
     if (!result.ok) {
       if (quota.charged && quota.plan) {
         await refundAccountChat(caller.uid, quota.plan);

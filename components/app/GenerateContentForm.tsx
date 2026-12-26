@@ -4,10 +4,13 @@ import { useId, useRef, useState } from "react";
 import { Check, CircleAlert, Folder, Upload, X } from "lucide-react";
 import { ProcessingModal } from "@/components/app/ProcessingModal";
 import { PaywallModal } from "@/components/app/PaywallModal";
+import { CardDialog } from "@/components/app/CardDialog";
+import { Button } from "@/components/ui/button";
 import { useGenerateContent, type SourceType } from "@/hooks/useGenerateContent";
 import { SOURCES, sourceOption } from "@/components/app/home/sources";
 import { extractYouTubeId } from "@/lib/url-dedupe";
 import { validateTypedText } from "@/lib/typed-text";
+import { CHILD_UPGRADE_BODY, CHILD_UPGRADE_TITLE, isChildProfile, readProfiles } from "@/lib/profileStore";
 import type { Profile, ContentItem } from "@/lib/types";
 
 interface GenerateContentFormProps {
@@ -76,6 +79,7 @@ export function GenerateContentForm({
   const source = sourceOption(contentType);
   const isFile = contentType === "pdf" || contentType === "image";
   const isTyped = contentType === "text";
+  const child = isChildProfile(profile, typeof window !== "undefined" ? readProfiles() : undefined);
 
   const pickSource = (type: SourceType) => {
     if (type === contentType) return;
@@ -251,12 +255,23 @@ export function GenerateContentForm({
         </button>
       </form>
 
-      <PaywallModal
-        isOpen={isPaywallOpen}
-        onClose={() => setIsPaywallOpen(false)}
-        remainingGenerations={remainingGenerations}
-        profileId={profile?.id || 0}
-      />
+      {child ? (
+        <CardDialog
+          open={isPaywallOpen}
+          onOpenChange={(o) => { if (!o) setIsPaywallOpen(false); }}
+          title={CHILD_UPGRADE_TITLE}
+          description={CHILD_UPGRADE_BODY}
+        >
+          <Button onClick={() => setIsPaywallOpen(false)}>OK</Button>
+        </CardDialog>
+      ) : (
+        <PaywallModal
+          isOpen={isPaywallOpen}
+          onClose={() => setIsPaywallOpen(false)}
+          remainingGenerations={remainingGenerations}
+          profileId={profile?.id || 0}
+        />
+      )}
     </>
   );
 }

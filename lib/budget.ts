@@ -145,6 +145,16 @@ export async function checkBudget(
   plan: BudgetPlan,
   estCents: number
 ): Promise<BudgetCheck> {
+  // Master kill switch env flag: halts all outbound paid calls immediately
+  // without a Firestore read or code deploy.
+  if (process.env.AI_GENERATION_ENABLED === "false") {
+    return {
+      ok: false,
+      kind: "kill_switch",
+      resetAt: new Date(Date.now() + 3_600_000).toISOString(),
+      message: "Study generation is briefly paused for maintenance. Please try again soon.",
+    };
+  }
   // Kill-switch state cached 30 s per warm instance: one Firestore read per
   // half-minute instead of one per model call. A manual pause may lag 30 s.
   const now = Date.now();
@@ -171,6 +181,12 @@ export async function checkBudget(
   const periodId = periodIdFor(plan);
   const { periodSpentCents = 0, daySpentCents = 0 } = await readSpend(budgetKey, periodId, todayUTC());
   if (periodSpentCents + estCents > BUDGETS[plan].cents) {
+    if (process.env.PAID_BUDGET_SHADOW === "1") {
+      console.warn(
+        `[budget] shadow would block period for ${budgetKey.slice(0, 24)} (${periodSpentCents}+${estCents}>${BUDGETS[plan].cents})`
+      );
+      return { ok: true, softStepDown: true };
+    }
     return {
       ok: false,
       kind: "period",
@@ -179,6 +195,12 @@ export async function checkBudget(
     };
   }
   if (daySpentCents + estCents > dailyAllowanceCents(plan)) {
+    if (process.env.PAID_BUDGET_SHADOW === "1") {
+      console.warn(
+        `[budget] shadow would block daily for ${budgetKey.slice(0, 24)} (${daySpentCents}+${estCents}>${dailyAllowanceCents(plan)})`
+      );
+      return { ok: true, softStepDown: true };
+    }
     const reset = new Date();
     reset.setUTCHours(24, 0, 0, 0);
     return {
@@ -229,10 +251,12 @@ export async function recordSpend(
         {
           updatedAt: new Date().toISOString(),
           plan, // lets the nightly report compute % of budget per key
-          [`periods.${periodId}`]: {
-            [PERIOD_SPENT_FIELD]: (period.spentCents ?? 0) + cents,
-            byModel,
-            days,
+          periods: {
+            [periodId]: {
+              [PERIOD_SPENT_FIELD]: (period.spentCents ?? 0) + cents,
+              byModel,
+              days,
+            },
           },
         },
         { merge: true }

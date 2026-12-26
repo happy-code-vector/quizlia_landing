@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canGenerate, meterGeneration, refundAccountGeneration, type PlanKind } from "@/lib/quota";
+import { canGenerate, isPayingAccount, meterGeneration, refundAccountGeneration, type PlanKind } from "@/lib/quota";
 import { exchangeRefreshToken } from "@/lib/token-verify";
 import {
   verifyAppCheck,
@@ -12,6 +12,10 @@ import {
 import { canDeviceGenerate, meterDeviceGeneration, refundDeviceGeneration } from "@/lib/devices";
 import { getTranscript, youtubeVideoId } from "@/lib/transcript";
 import { timingLog } from "@/lib/timing";
+import { clientAddress } from "@/lib/client-address";
+import { readVideoAnswer, saveVideoAnswer } from "@/lib/video-answers";
+import { holdFreeSpend, LOOKUP_MICRO_USD } from "@/lib/free-ceiling";
+import { freeModelMicroUsd, TYPICAL_TRANSCRIPT_CHARS } from "@/lib/request-limits";
 import { checkBudget, recordSpend, budgetKeyFor, resolveAccountBudget, estimateCents, type BudgetPlan } from "@/lib/budget";
 import { addUsage, newUsageSink, recordCostAggregate, sinkMicroUsd, type UsageSink } from "@/lib/cost-log";
 
@@ -26,9 +30,10 @@ export const maxDuration = 60;
 //   -> 401 not signed in · 422 no_captions / bad_link · 429 quota · 502 model
 //
 // Metering: this is the user's free note (PRD section 8). It is charged only
-// after a transcript is found, and `setId` keeps retries of the same video
-// on the same day from charging twice. Signed-out devices (X-Device-ID,
-// lib/caller) meter at the same checkpoint via lib/devices.
+// after a transcript is found. Signed-out devices (X-Device-ID, lib/caller)
+// meter at the same checkpoint via lib/devices. Every study set is charged. A
+// finished one is kept for 24 hours (lib/video-answers), so the same caller's
+// retry gets it back without a second charge.
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const MODEL = "claude-haiku-5-5";
 const MAX_TRANSCRIPT_CHARS = 120_000;
@@ -181,13 +186,38 @@ export async function POST(request: NextRequest) {
   const videoId = youtubeVideoId(body.url || "");
   if (!videoId) return error(422, "bad_link", "That doesn't look like a YouTube link.");
 
+  const goal = String(body.goal || "").slice(0, 80);
+  const audience = body.audience === "parent" ? "parent" : "student";
+
+  // A retry of a finished note gets the saved answer: no count, lookup or call.
+  const asked = { caller: caller ? `uid:${caller.uid}` : `device:${device!.deviceId}`, videoId, goal, audience };
+  const saved = await readVideoAnswer(asked);
+  if (saved) {
+    timingLog("generation", { source: "youtube", route: "study-from-video", ok: 1, cache: 1, totalMs: Date.now() - startedAt });
+    return NextResponse.json(saved);
+  }
+
   // Pre-flight quota check BEFORE paid Supadata/TranscriptAPI calls so
   // exhausted free/daily callers return 429 without burning transcript credits.
   const preQuota = device
-    ? await canDeviceGenerate(device.deviceId, devicePlan(device.entitlement), `video-${videoId}`)
-    : await canGenerate(accountToken, caller!.uid, `video-${videoId}`);
+    ? await canDeviceGenerate(device.deviceId, devicePlan(device.entitlement))
+    : await canGenerate(accountToken, caller!.uid);
   if (!preQuota.ok) return error(preQuota.status, "quota", preQuota.message);
 
+  const exempt = device ? Boolean(device.entitlement) : await isPayingAccount(accountToken, caller!.uid);
+  // One reserve before the lookup: the lookup and two model tries.
+  const tokens = (chars: number) => Math.ceil(chars / 4);
+  const reserved = await holdFreeSpend(
+    exempt,
+    LOOKUP_MICRO_USD + freeModelMicroUsd(tokens(TYPICAL_TRANSCRIPT_CHARS), 2, "claude-haiku-5-5"),
+    clientAddress(request.headers)
+  );
+  if (!reserved.ok) return error(reserved.status, reserved.code, reserved.message);
+  const hold = reserved.hold;
+  hold.lookup = LOOKUP_MICRO_USD;
+
+  let refundMetered: (() => Promise<void>) | null = null;
+  const serve = async (): Promise<Response> => {
   const transcriptStartedAt = Date.now();
   const transcript = await getTranscript(videoId);
   const transcriptMs = Date.now() - transcriptStartedAt;
@@ -203,14 +233,13 @@ export async function POST(request: NextRequest) {
     return error(422, "no_captions", "This video has no captions we can read. Try another video or the sample.");
   }
 
-  let refundMetered: (() => Promise<void>) | null = null;
   if (device) {
     const plan = devicePlan(device.entitlement);
-    const meter = await meterDeviceGeneration(device.deviceId, plan, `video-${videoId}`);
+    const meter = await meterDeviceGeneration(device.deviceId, plan);
     if (!meter.ok) return error(meter.status, "quota", meter.message);
     refundMetered = () => refundDeviceGeneration(device!.deviceId, plan);
   } else if (caller) {
-    const quota = await meterGeneration(accountToken, caller.uid, `video-${videoId}`);
+    const quota = await meterGeneration(accountToken, caller.uid);
     if (!quota.ok) return error(quota.status, "quota", quota.message);
     if (quota.charged) {
       const chargedPlan: PlanKind = quota.plan ?? "free";
@@ -218,11 +247,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const prompt = buildPrompt(
-    transcript.text.slice(0, MAX_TRANSCRIPT_CHARS),
-    (body.goal || "").slice(0, 80),
-    body.audience === "parent" ? "parent" : "student"
-  );
+  const prompt = buildPrompt(transcript.text.slice(0, MAX_TRANSCRIPT_CHARS), goal, audience);
 
   // Margin floor (items 22-24) — this route's model is Haiku. Enforce on
   // the purchase key (device entitlement or mirrored account); record all
@@ -251,9 +276,12 @@ export async function POST(request: NextRequest) {
   // One retry on malformed output; the user never sees a made-up note.
   const modelStartedAt = Date.now();
   const costSink = newUsageSink();
+  hold.spent = null;
   const first = await callModel(prompt, costSink);
   const second = first.result ? null : await callModel(prompt, costSink);
   const result = first.result ?? second?.result ?? null;
+  // Both tries answered: an HTTP error is not billed and adds nothing.
+  hold.spent = sinkMicroUsd(costSink);
   const modelMs = Date.now() - modelStartedAt;
   // Both tries are billed, so the budget meter counts both.
   if (budget && (costSink.inTokens || costSink.outTokens)) {
@@ -287,11 +315,32 @@ export async function POST(request: NextRequest) {
 
   // Item 5: the app saves sourceText locally (never Firestore-synced —
   // the 1 MiB doc limit, item 17) and uses it as the tutor's source_text.
-  return NextResponse.json({
+  const answer = {
     videoId,
     transcriptSource: transcript.source,
     sourceText: transcript.text,
     sourceKind: "transcript",
     ...result,
-  });
+  };
+  // Saved before the reply, so it is there also when the client has left.
+  await saveVideoAnswer(asked, answer);
+  return NextResponse.json(answer);
+  };
+
+  try {
+    return await serve();
+  } catch (err) {
+    // A model call that throws (timeout, lost connection) gives no note, so
+    // the unit goes back. The reserve stays: the cost is unknown.
+    console.error("study-from-video:", err);
+    try {
+      // Read through a cast: TypeScript does not see the write inside serve().
+      await (refundMetered as (() => Promise<void>) | null)?.();
+    } catch (refundError) {
+      console.error("meter refund failed:", refundError);
+    }
+    return error(502, "model_failed", "We couldn't build your notes this time. Please try again.");
+  } finally {
+    await hold.settle();
+  }
 }

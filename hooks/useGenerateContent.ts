@@ -141,8 +141,7 @@ export function useGenerateContent({ profile, targetFolderId, onGenerated, initi
         ...(fileData && { fileData })
       };
 
-      // The shared setId makes the server meter this generation as a
-      // single unit against the account's cross-platform budget.
+      // The server ignores setId: every request costs one unit.
       const setId = `gen_${Date.now().toString(36)}`;
 
       // The server's quota gate requires a signed-in caller; without a
@@ -162,8 +161,7 @@ export function useGenerateContent({ profile, targetFolderId, onGenerated, initi
       // One generation = one request: the server returns the note,
       // flashcards and quiz together (type "study_pack", as iOS already
       // does) so the source — video especially — is ingested once, not
-      // three times. setId still meters it as a single generation
-      // against the account's cross-platform budget.
+      // three times.
       const response = await fetch("/api/generate", {
         method: "POST",
         headers: requestHeaders,
